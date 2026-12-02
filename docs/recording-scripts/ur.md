@@ -33,6 +33,13 @@ Record the actual duration in the manifest; do not guess it.
 ONE short clip uploaded with its exact transcript (Voices page); the full
 set below is for the blind test and a future fine-tune.
 
+**Diacritics (D4, checked 2026-12-03):** every recording line has a Roman
+Urdu gloss. Full vowel marks (zabar, zer, pesh) are on §G and §H only.
+§A–§F are deliberately left WITHOUT marks: a wrongly placed mark misleads
+the reading, and they were not added by guesswork. Read §A–§F as you
+normally read Urdu; before using them for the blind test or a fine-tune,
+have a native Urdu reader vocalise them and check §G.
+
 **Script vs Roman Urdu:** each Urdu sentence is followed by its Roman
 Urdu parallel in brackets, so the same content can test both inputs.
 English loanwords (interview, CV, job, email) are written in Latin
@@ -170,7 +177,9 @@ of two minutes, not just at the start).
 ## F. طویل پیراگراف (Long paragraphs)
 
 31. السلام علیکم اور آج کے سیشن میں خوش آمدید۔ آج ہم انٹرویو کی تیاری کے بارے میں بات کریں گے، آپ کو کیا ساتھ لانا چاہیے، عام سوالات کے جوابات کیسے دینے ہیں، اور انٹرویو کے بعد کیا ہوتا ہے۔ اگر کسی بھی وقت آپ کے ذہن میں کوئی سوال آئے تو براہ کرم مجھے روک کر پوچھیں۔ آپ کے کیریئر کے بارے میں کوئی سوال چھوٹا نہیں ہوتا، اور میں چاہتا ہوں کہ آپ ابھی پوچھیں بجائے اس کے کہ رات کو پریشان رہیں۔
+    (Assalam-o-alaikum aur aaj ke session mein khush aamdeed. Aaj hum interview ki tayyari ke baare mein baat karein ge, aap ko kya saath laana chahiye, aam sawalaat ke jawabaat kaise dene hain, aur interview ke baad kya hota hai. Agar kisi bhi waqt aap ke zehan mein koi sawal aaye to barah-e-karam mujhe rok kar poochhein. Aap ke career ke baare mein koi sawal chhota nahin hota, aur mein chahta hoon ke aap abhi poochhein bajaye is ke ke raat ko pareshan rahein.)
 32. ہماری ویب سائٹ روزمرہ کے کام کے لیے دو سو پچاس سے زیادہ مفت tools پیش کرتی ہے۔ آپ PDF فائلیں merge کر سکتے ہیں، تصاویر convert کر سکتے ہیں، بڑی فائلیں compress کر سکتے ہیں، اور اپنی عمر، تنخواہ اور قرض کی قسط کا حساب لگا سکتے ہیں، وہ بھی بغیر کوئی account بنائے۔ سب کچھ آپ کے براؤزر میں چلتا ہے، جس کا مطلب ہے کہ آپ کی فائلیں آپ کے کمپیوٹر سے باہر نہیں جاتیں، اور کچھ install کرنے کی ضرورت نہیں۔ یہ آج مفت ہے اور مفت ہی رہے گا۔
+    (Hamari website rozmarra ke kaam ke liye do sau pachaas se zyada muft tools pesh karti hai. Aap PDF filein merge kar saktay hain, tasaaveer convert kar saktay hain, bari filein compress kar saktay hain, aur apni umar, tankhwah aur qarz ki qist ka hisaab laga saktay hain, woh bhi baghair koi account banaye. Sab kuch aap ke browser mein chalta hai, jis ka matlab hai ke aap ki filein aap ke computer se bahar nahin jaatin, aur kuch install karne ki zaroorat nahin. Yeh aaj muft hai aur muft hi rahe ga.)
 
 ## G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)
 
@@ -239,3 +248,29 @@ manifest where the item asks for it.
       (Aap ko naukri mil gayi hai — mubarak ho, mujhe aap ke liye bohat khushi hai.)
       Targets: mean F0 much higher, widest F0 range/SD, faster rate,
       higher intensity, few/short pauses.
+
+## H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)
+
+These are the contrasts an English-trained model collapses first:
+aspirated vs plain stops and dental vs retroflex (English has neither
+contrast). Pairs and vowel marks are copied from the voice-cloning skill v3
+(`urdu-regional.md` §1.3; textbook set reproduced in MIT 24.900 and Stanford
+Linguistics 1) — not invented here. Read each pair as **A, B, A, B** with a
+short pause between words, two takes. About 1 minute, extra to the
+20-minute target. Glosses vary slightly between sources; the sound contrast
+is what matters.
+
+42. پَل — پھَل  (pal — phal; /p/ vs /pʰ/; "moment" vs "fruit")
+43. تال — تھال  (taal — thaal; /t̪/ vs /t̪ʰ/; "rhythm" vs "plate")
+44. ٹال — ٹھال  (ṭaal — ṭhaal; /ʈ/ vs /ʈʰ/; "postpone" vs "wood shop")
+45. چل — چھل  (chal — chhal; /tʃ/ vs /tʃʰ/; "move" vs "deceit")
+46. کَل — کھَل  (kal — khal; /k/ vs /kʰ/; "yesterday/tomorrow" vs "skin")
+47. بَل — بھَل  (bal — bhal; /b/ vs /bʱ/; "strength" vs "forehead")
+48. گال — گھال  (gaal — ghaal; /ɡ/ vs /ɡʱ/; "cheek" vs "as in ghaalmel")
+49. تال — ٹال  (taal — ṭaal; dental /t̪/ vs retroflex /ʈ/; "rhythm" vs "postpone")
+50. دال — ڈال  (daal — ḍaal; dental /d̪/ vs retroflex /ɖ/; "lentils" vs "branch")
+51. سات — ساتھ  (saat — saath; final /t̪/ vs /t̪ʰ/; "seven" vs "together")
+52. مت — مات  (mat — maat; short /a/ vs long /aː/; "opinion" vs "defeat")
+53. دِن — دِین  (din — deen; /ɪ/ vs /iː/; "day" vs "faith")
+54. سال — شال  (saal — shaal; /s/ vs /ʃ/; "year" vs "shawl")
+55. Nasal vowel (coverage item, not a settled phoneme): ہیں — ہے  (hain — hai)

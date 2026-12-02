@@ -12,8 +12,11 @@ Record the actual duration in the manifest; do not guess it.
 
 **Accent:** speak in a deliberate **British accent** throughout:
 non-rhotic /r/ (car, park — no hard r), "bath" with a long ah,
-"schedule" as SHED-yule, "tomato" as toh-MAH-toh, "herb" without the h,
+"schedule" as SHED-yule, "tomato" as toh-MAH-toh, "herb" WITH the h,
 "leisure" as LEH-zher, "clerk" as clark, "vase" as vahz.
+(Corrected 2026-12-03: this line said "herb" without the h; British RP
+keeps the h, General American drops it — the voice-cloning skill v3,
+`regional-accents-english.md` §5.1.)
 
 ## 0. Voice-quality baseline (sustained vowels — record FIRST, before §A)
 
@@ -213,3 +216,26 @@ intensity per take in the manifest where the item asks for it.
       got the job — congratulations, I'm delighted for you."
       Targets: mean F0 much higher, widest F0 range/SD, faster rate,
       higher intensity, few/short pauses.
+
+## K. Regional diagnostic set — US vs GB, extended (record after §J)
+
+§F is the accent test and is NOT changed. This block adds the other
+words that separate the British accent from the American one, so the reference audio covers
+every lexical set the clone has to get right (voice-cloning skill v3,
+`regional-accents-english.md` §5.2, "US vs GB"). Read each sentence
+naturally in the **British accent**, two takes. About 1 minute, extra to
+the 20-minute target. Only use these sounds if they are how YOU speak
+British — never put on features you do not have (accent costume).
+
+68. I saw the cot, and then I caught the bus. Don called, and Dawn answered.
+    (low-back vowels: RP keeps cot/caught and Don/Dawn distinct)
+69. My father was not bothered by the lot behind the palm tree.
+    (father–bother: RP keeps the father vowel (ah) different from bother)
+70. The new student found the tune on duty day.
+    (yod kept: nyoo, tyoon, DYOO-ty, STYOO-dent)
+71. The city sells butter, and the metal medal was on the table.
+    (t kept: CI-tee, BUH-tuh; metal and medal stay different)
+72. The bird in the nurse's office hurt its wing on the third day.
+    (non-rhotic NURSE vowel: bird, nurse, hurt, third with no r)
+73. I thought the dog wanted coffee, but the law said no.
+    (THOUGHT/LOT: dog and coffee with the short British o, law with a long 'aw' and no r)
