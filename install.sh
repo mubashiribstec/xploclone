@@ -382,9 +382,11 @@ fi
 
 mkdir -p api/reference
 touch api/reference/.gitkeep 2>/dev/null || true
-# The API container runs as its own user (uid 10001) and mounts this
-# folder read-only: it must be able to list it and read the clips.
-chmod a+rx api/reference
+# The API container runs as its own user (uid 10001) and writes this
+# folder when you upload a recording in the web UI (Voices page). Only
+# that user (and root) can read your recordings.
+$SUDO chown -R 10001:10001 api/reference
+$SUDO chmod 0770 api/reference
 
 # --- build + start -----------------------------------------------------------
 log "Building and starting ($MODE mode). The first build downloads ~3 GB and can take 10-20 minutes..."
@@ -437,12 +439,15 @@ add_voice() { # $1 = source file, $2 = voice id
   dir="$(dirname "$src")"; base="$(basename "$src")"
   out="api/reference/$2.wav"
   log "Converting $base -> $out (48 kHz, mono, 16-bit) with the API image's ffmpeg..."
-  $DOCKER run --rm --user "$(id -u):$(id -g)" \
+  # Runs as root in the container: your file may sit in a private folder
+  # (e.g. /root). The result is then handed to the API's user (10001).
+  $DOCKER run --rm --user 0:0 \
     -v "$dir:/in:ro" -v "$REPO_DIR/api/reference:/out" \
     --entrypoint ffmpeg "$API_IMAGE" \
     -hide_banner -loglevel error -y -i "/in/$base" -ac 1 -ar 48000 -sample_fmt s16 "/out/$2.wav" \
     || die "ffmpeg could not convert $1"
-  chmod a+r "$out"
+  $SUDO chown 10001:10001 "$out"
+  $SUDO chmod 0640 "$out"
   seconds="$($DOCKER run --rm -v "$REPO_DIR/api/reference:/ref:ro" --entrypoint ffprobe "$API_IMAGE" \
     -v error -show_entries format=duration -of default=nw=1:nk=1 "/ref/$2.wav" 2>/dev/null | cut -d. -f1)"
   log "$out ready (${seconds:-?} s)."
@@ -508,7 +513,7 @@ if [ -n "$WEB_PASSWORD" ]; then
 else
   log "Web password: the one printed by your first install (forgot it? bash install.sh --reset-password)."
 fi
-if [ -z "$VOICE_US$VOICE_GB" ] && [ ! -s api/reference/mubashir-en-us.wav ]; then
-  log "Next: add your voice — bash install.sh --voice /path/to/your-recording.opus"
+if [ -z "$VOICE_US$VOICE_GB" ] && ! curl -fsS http://127.0.0.1:8000/v1/voices 2>/dev/null | grep -q '"status":"loaded"'; then
+  log "Next: add your voice — web UI → Voices → Upload your recording (or: bash install.sh --voice FILE)"
 fi
 log "Docs: docs/INSTALL.md, docs/USER-GUIDE.md, docs/TROUBLESHOOTING.md"

@@ -57,8 +57,24 @@ reference voice — no real person's voice was used):
   `bash install.sh --yes --lan --voice FILE` to a passing self-test
   (2.4 s of audio in 16 s — the one-time first generation).
 
-Not tested: the Docker auto-install step (Docker was preinstalled), a
-real ESXi VM, GPU mode. Audio quality / intelligibility was not judged
+Owner's real run (Debian 13 VM on ESXi, 2 vCPUs, 8 GB, no AVX2): build
+681 s, model loaded after ~8 min, web UI reached from the LAN.
+
+Design change (owner request, same day): upload a reference recording
+in the web UI — `PUT /v1/voices/{voice_id}/reference` (admin key; web
+proxy route behind the owner login). Still only the 3 hardcoded
+voices; English only (Urdu refused, no engine); "my own voice"
+confirmation required; `AUD-20261023*` refused; 25 MB / 5 s–10 min;
+ffmpeg converts to 48 kHz mono WAV and swaps it in atomically; the
+audio cache is cleared. The reference folder is now mounted read-write
+and owned by the API user (uid 10001). Verified in Chromium over the
+LAN IP: upload → Ready → Generate. Also fixed from the owner's
+screenshots: /health showed the Turbo pin in Nano mode and "engine en:
+unavailable" while loaded; voices said chatterbox-turbo in Nano mode;
+the Keys page said the API key hash was "Not configured" (the web UI
+never receives it).
+
+Not tested: the Docker auto-install step (Docker was preinstalled), GPU mode. Audio quality / intelligibility was not judged
 (synthetic reference, no listener).
 
 ## Audit-fix entry (2026-10-30, after AUDIT-BUILD-v1.md — 0 Critical, 7 Major, 18 Minor)

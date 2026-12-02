@@ -204,6 +204,11 @@ class EngineRegistry:
         return REPO_ID_NANO if self._is_nano else REPO_ID
 
     @property
+    def pinned_revision(self) -> str:
+        """The revision pin of the engine in use (shown in /health)."""
+        return self._pinned_revision
+
+    @property
     def _pinned_revision(self) -> str:
         # Nano: empty pin means "record the resolved commit, pin it
         # before Gate 1" — see config.py. Turbo: always pinned.

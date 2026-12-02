@@ -412,7 +412,11 @@ function GenerateInner() {
             {voiceUnavailable && (
               <p className="text-sm text-amber-700">
                 This voice is unavailable — no reference recording on the server yet.
-                Record the set in <code className="rounded bg-amber-100 px-1">docs/recording-scripts/</code> to enable it.
+                Upload a recording of your voice on the{" "}
+                <a href="/voices" className="font-medium underline">
+                  Voices
+                </a>{" "}
+                page to enable it.
               </p>
             )}
           </div>

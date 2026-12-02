@@ -49,6 +49,9 @@ then `http://localhost:3000/login`). `--lan` serves plain http on your
 network — fine for a private LAN, never for the internet. The API
 (port 8000) is never exposed, with or without `--lan`.
 
+You can also skip `--voice` and upload your recording later in the
+web UI: **Voices → Upload your recording**.
+
 Only ever pass **your own** recordings to `--voice`. The installer
 refuses the `AUD-20261023*` files (other people).
 

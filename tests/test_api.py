@@ -191,3 +191,19 @@ def test_health_responsive_during_synthesis(monkeypatch) -> None:  # type: ignor
     assert health_status == 200
     assert tts_status == 200
     assert health_elapsed < 0.5, f"/health was blocked by synthesis ({health_elapsed:.2f}s)"
+
+
+def test_health_and_voices_report_the_active_engine(client, monkeypatch) -> None:
+    """2026-12-02: in CPU (Nano) mode /health showed the Turbo pin next to
+    the loaded Nano commit, "engine en: unavailable" while the model was
+    loaded, and /v1/voices said chatterbox-turbo."""
+    from api.engine import REGISTRY
+
+    monkeypatch.setattr(REGISTRY, "engine_name", "nano")
+    monkeypatch.setattr(REGISTRY, "_loaded", True)
+    health = client.get("/health").json()
+    assert health["chatterbox_revision"] == REGISTRY.nano_revision
+    assert health["engines"]["en"] == "loaded"
+    voices = {v["voice_id"]: v for v in client.get("/v1/voices").json()["voices"]}
+    assert voices["mubashir-en-us"]["engine"] == "chatterbox-nano"
+    assert voices["mubashir-ur"]["engine"] == "tbd-urdu-spike"

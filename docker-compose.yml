@@ -33,7 +33,10 @@ services:
       # Leave commented out until recordings exist; the API then reports
       # voices as "unavailable" (correct behaviour, not a bug).
       # - ${XPLOCLONE_REF_HOST_DIR:-./api/reference}:/app/api/reference:ro
-      - ./api/reference:/app/api/reference:ro
+      # Read-write since 2026-12-02: the owner can upload a recording of
+      # their own voice in the web UI (Voices page). install.sh gives this
+      # folder to the container's user (uid 10001).
+      - ./api/reference:/app/api/reference
     ports:
       - "127.0.0.1:8000:8000"
     deploy:
