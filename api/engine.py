@@ -37,6 +37,7 @@ in ``tests/test_engine.py``.
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Generator
 from dataclasses import dataclass, field
@@ -61,6 +62,8 @@ REPO_ID_NANO = "ResembleAI/chatterbox-nano"
 # sample-test venv: Nano support present, Turbo path intact). Must
 # match pyproject.toml / Dockerfile.cpu.
 CHATTERBOX_CODE_COMMIT = "5de7a54aa4e5e2baadb0182dde554908b48b85c2"
+# Background warmup retries after a failed model load (about 7.5 min total).
+WARMUP_RETRY_DELAYS_S: tuple[float, ...] = (15.0, 30.0, 60.0, 120.0, 240.0)
 
 
 def fix_norm_loudness_dtype(model: Any) -> Any:
@@ -171,6 +174,26 @@ class EngineRegistry:
     # embedding is cached. Identical-request audio caching lives in
     # api/cache.py instead.
     _ref_stat_cache: dict[str, tuple[int, int]] = field(default_factory=dict)
+    # One load at a time: a background startup warmup and the first
+    # request can both call load_english(); without the lock both would
+    # download and load the model (twice the RAM on a small CPU VM).
+    _load_lock: threading.Lock = field(default_factory=threading.Lock)
+    _loading: bool = False
+
+    @property
+    def load_state(self) -> str:
+        """'loaded' | 'loading' | 'failed' | 'not_loaded' — for /health.
+
+        'failed' only says that the last attempt failed; the next request
+        retries. The error detail stays in the server log (m9).
+        """
+        if self._loaded:
+            return "loaded"
+        if self._loading:
+            return "loading"
+        if self._load_error is not None:
+            return "failed"
+        return "not_loaded"
 
     @property
     def _is_nano(self) -> bool:
@@ -227,6 +250,20 @@ class EngineRegistry:
         from huggingface_hub import snapshot_download  # lazy, GPU-only dep
 
         revision = self._pinned_revision or None
+        if revision:
+            # Pinned commit already in the local cache: load it with NO
+            # network call (2026-12-02). Otherwise every start — e.g. after
+            # a VM reboot, before its network is up, or while Hugging Face
+            # rate-limits (HTTP 429, seen in testing) — failed the load
+            # even though the exact weights were already on disk.
+            try:
+                return Path(
+                    snapshot_download(
+                        repo_id=self._repo_id, revision=revision, local_files_only=True
+                    )
+                )
+            except Exception:  # noqa: BLE001 — not cached yet: download below
+                pass
         return Path(snapshot_download(repo_id=self._repo_id, revision=revision))
 
     def _load_turbo(self, ckpt_dir: Path) -> Any:
@@ -256,9 +293,20 @@ class EngineRegistry:
         return fix_norm_loudness_dtype(model)
 
     def load_english(self) -> None:
-        """Load the selected engine once, at the pinned revision. Safe to call repeatedly."""
+        """Load the selected engine once, at the pinned revision. Safe to call
+        repeatedly and from several threads (one load at a time)."""
         if self._loaded:
             return
+        with self._load_lock:
+            if self._loaded:  # another thread finished the load while we waited
+                return
+            self._loading = True
+            try:
+                self._load_english_locked()
+            finally:
+                self._loading = False
+
+    def _load_english_locked(self) -> None:
         if self.engine_name not in ("turbo", "nano"):
             self._load_error = f"Unknown engine: {self.engine_name!r} (want turbo|nano)"
             logger.error("engine load failed", extra={"fields": {"error": self._load_error}})
@@ -275,6 +323,7 @@ class EngineRegistry:
                 )
             self._turbo = self._load_turbo(ckpt_dir)
             self.resolved_revision = ckpt_dir.name
+            self._load_error = None
             self._loaded = True
         except Exception as exc:  # noqa: BLE001 — record, do not crash startup
             # Log the full error server-side; clients get only a generic
@@ -287,11 +336,23 @@ class EngineRegistry:
             self._loaded = False
             self.resolved_revision = None
 
-    def warmup(self) -> None:
+    def warmup(self, retry_delays_s: tuple[float, ...] = WARMUP_RETRY_DELAYS_S) -> None:
         """Optional startup warmup (m7): load the model, and — if enabled
         and a reference clip exists — run one short generation so the
-        first real request does not pay the cold-start cost."""
+        first real request does not pay the cold-start cost.
+
+        A failed load is retried with backoff (2026-12-02): the first
+        download on a fresh VM can hit a transient network error or a
+        Hugging Face rate limit (HTTP 429, seen in testing). Each failure
+        is logged; /health says "failed" between attempts.
+        """
         self.load_english()
+        for delay in retry_delays_s:
+            if self._loaded or self.engine_name not in ("turbo", "nano"):
+                break
+            logger.info("engine load retry scheduled", extra={"fields": {"retry_in_s": delay}})
+            time.sleep(delay)
+            self.load_english()
         if not SETTINGS.warmup_generate or not self._loaded or self._turbo is None:
             return
         for voice_id in ENGLISH_VOICE_IDS:

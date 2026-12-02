@@ -62,8 +62,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Optional startup warmup (m7): load the engine so /health reports
     # readiness and the first request does not pay the full load time.
     # Off by default — CPU-only smoke tests start fast.
+    # Runs in the BACKGROUND (2026-12-02): on a CPU VM the first start
+    # downloads ~1 GB of weights, and a blocking warmup kept /health
+    # silent long enough for the container healthcheck to mark the API
+    # unhealthy, so the web container never started. /health reports
+    # engine_state ("loading" -> "loaded") meanwhile; a request that
+    # arrives mid-load waits on the same load (EngineRegistry lock).
+    warmup_task: asyncio.Task[None] | None = None
     if SETTINGS.warmup_on_startup:
-        await asyncio.to_thread(REGISTRY.warmup)
+        warmup_task = asyncio.create_task(asyncio.to_thread(REGISTRY.warmup))
+    app.state.warmup_task = warmup_task  # keep a reference (no early GC)
     yield
 
 
@@ -160,6 +168,8 @@ def health() -> dict[str, object]:
         "device": SETTINGS.device,
         "engine": SETTINGS.engine,
         "engine_name": REGISTRY.engine_name,
+        # loaded | loading | failed | not_loaded (the installer waits on it)
+        "engine_state": REGISTRY.load_state,
         "chatterbox_revision": SETTINGS.chatterbox_revision,
         "chatterbox_revision_resolved": REGISTRY.resolved_revision,
     }

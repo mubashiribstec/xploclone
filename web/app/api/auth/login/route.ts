@@ -16,11 +16,19 @@ export async function POST(req: Request) {
       { status: 503 },
     );
   }
+  // Secure cookies are only stored by browsers over https (or on
+  // localhost). Opening the UI as http://<vm-ip>:3000 on a LAN would
+  // drop a Secure cookie and loop back to /login, so install.sh --lan
+  // sets XPLOCLONE_WEB_COOKIE_SECURE=0. Default: Secure in production.
+  const secureCookie =
+    process.env.XPLOCLONE_WEB_COOKIE_SECURE === "0"
+      ? false
+      : process.env.NODE_ENV === "production";
   const res = NextResponse.json({ ok: true });
   res.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "strict",
-    secure: process.env.NODE_ENV === "production",
+    secure: secureCookie,
     path: "/",
     maxAge: 12 * 60 * 60, // 12 hours
   });
