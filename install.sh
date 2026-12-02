@@ -10,6 +10,9 @@
 #   bash install.sh --cpu        # force CPU mode (Chatterbox Nano, file generation only)
 #   bash install.sh --gpu        # force GPU mode (Chatterbox Turbo, CUDA 13.0)
 #   bash install.sh --voice-gb FILE   # same as --voice, for the British-English voice
+#   bash install.sh --urdu       # add the Urdu engine (OmniVoice, CPU; +4.5 GB RAM,
+#                                #   +6 GB disk; weights are non-commercial only)
+#   bash install.sh --no-urdu    # turn the Urdu engine off again
 #   bash install.sh --reset-password  # new web password (prints it once)
 #   bash install.sh --yes        # never ask; answer yes (unattended installs)
 #   bash install.sh --check-only # preflight checks only, changes nothing
@@ -44,6 +47,7 @@ DRY_RUN=0
 ASSUME_YES=0
 LAN=0
 RESET_PASSWORD=0
+URDU=""             # "" = keep the current choice, 1 = on, 0 = off
 VOICE_US=""
 VOICE_GB=""
 # Minimum Compose version: docker-compose.cpu.yml uses the `!reset` tag
@@ -59,7 +63,7 @@ warn() { printf '[xploclone] WARNING: %s\n' "$*" >&2; }
 die() { printf '[xploclone] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
   exit 0
 }
 
@@ -73,6 +77,8 @@ while [ $# -gt 0 ]; do
     --check-only) CHECK_ONLY=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --reset-password) RESET_PASSWORD=1 ;;
+    --urdu) URDU=1 ;;
+    --no-urdu) URDU=0 ;;
     --voice|--voice-us)
       [ $# -ge 2 ] || die "$1 needs a file path"
       VOICE_US="$2"; shift ;;
@@ -197,6 +203,17 @@ if [ "$MODE" = "gpu" ] && [ "$HAS_GPU" -eq 0 ]; then
 fi
 if [ "$MODE" = "cpu" ]; then
   log "CPU mode: Chatterbox Nano, file generation only, no live calls (docs/PC-REQUIREMENTS.md)."
+fi
+# Urdu stays on across re-runs once enabled (COMPOSE_PROFILES=urdu in .env).
+if [ -z "$URDU" ]; then
+  if [ -f .env ] && grep -q '^COMPOSE_PROFILES=.*urdu' .env; then URDU=1; else URDU=0; fi
+fi
+if [ "$URDU" -eq 1 ]; then
+  log "Urdu engine: on (OmniVoice — weights are CC-BY-NC, non-commercial use only)."
+  [ "${MEM_GB:-0}" -ge 12 ] 2>/dev/null \
+    || warn "Urdu needs about 4.5 GB RAM on top of English (${MEM_GB:-?} GB here). 12 GB+ is comfortable; with 8 GB it may run out of memory."
+  [ "${DISK_GB:-0}" -ge 10 ] 2>/dev/null \
+    || warn "Urdu needs about 6 GB more disk (${DISK_GB:-?} GB free here)."
 fi
 if [ "$MODE" = "cpu" ]; then
   API_IMAGE="xploclone-api-cpu:0.1.0"
@@ -373,6 +390,17 @@ if [ "$RESET_PASSWORD" -eq 1 ] && [ -z "$WEB_PASSWORD" ]; then
   set_env_key XPLOCLONE_WEB_PASSWORD_HASH "$(sha256_hex "$WEB_PASSWORD")"
   log "Web password reset."
 fi
+if [ "$URDU" -eq 1 ]; then
+  set_env_key COMPOSE_PROFILES urdu
+  set_env_key XPLOCLONE_URDU_URL http://urdu:8001
+  set_env_key XPLOCLONE_URDU_THREADS "$CPU_CORES"
+elif [ -f .env ] && grep -q '^COMPOSE_PROFILES=.*urdu' .env; then
+  set_env_key COMPOSE_PROFILES ""
+  set_env_key XPLOCLONE_URDU_URL ""
+  log "Urdu engine turned off."
+  $COMPOSE --profile urdu stop urdu >/dev/null 2>&1 || true
+  $COMPOSE --profile urdu rm -f urdu >/dev/null 2>&1 || true
+fi
 if [ "$LAN" -eq 1 ]; then
   set_env_key XPLOCLONE_WEB_BIND 0.0.0.0
   # Plain http on the LAN: browsers drop Secure cookies there (login loop).
@@ -390,7 +418,14 @@ $SUDO chmod 0770 api/reference
 
 # --- build + start -----------------------------------------------------------
 log "Building and starting ($MODE mode). The first build downloads ~3 GB and can take 10-20 minutes..."
+[ "$URDU" -eq 1 ] && log "  + Urdu engine image (another ~3 GB to download and build)."
 $COMPOSE up --build -d
+# Old build layers pile up with every rebuild; free them when disk is low.
+FREE_GB="$(df -Pk "$REPO_DIR" 2>/dev/null | awk 'NR==2 {printf "%d", $4 / 1048576}')"
+if [ -n "$FREE_GB" ] && [ "$FREE_GB" -lt 5 ]; then
+  log "Low disk (${FREE_GB} GB free): removing Docker build cache (images are kept)..."
+  $DOCKER builder prune -af >/dev/null 2>&1 || true
+fi
 
 log "Waiting for the API at http://127.0.0.1:8000/health ..."
 API_UP=0
@@ -430,6 +465,23 @@ if [ "$MODE" = "cpu" ]; then
       warn "The voice model could not be loaded. A network error means the VM cannot reach huggingface.co. After fixing the cause: $COMPOSE restart api" ;;
     *) warn "The model is still loading — it will be ready shortly. Check: curl -s http://127.0.0.1:8000/health" ;;
   esac
+fi
+
+if [ "$URDU" -eq 1 ]; then
+  log "Downloading + loading the Urdu engine (first run: ~2.5 GB; can take 30 minutes)..."
+  USTATE=""
+  for i in $(seq 1 360); do
+    USTATE="$(curl -fsS http://127.0.0.1:8000/health 2>/dev/null | grep -o '"ur":"[a-z_]*"' | cut -d'"' -f4 || true)"
+    [ "$USTATE" = "loaded" ] && break
+    [ $((i % 12)) -eq 0 ] && log "  Urdu engine still ${USTATE:-starting} ($((i * 5)) s)..."
+    sleep 5
+  done
+  if [ "$USTATE" = "loaded" ]; then
+    log "Urdu engine loaded. Add your voice for Urdu: web UI → Voices → Urdu card (5-20 s clip + what you say in it)."
+  else
+    warn "The Urdu engine is not ready yet (state: ${USTATE:-unknown}). It keeps loading in the background; check the Health page. Logs: $COMPOSE logs urdu"
+    $COMPOSE logs --no-log-prefix --tail 5 urdu 2>/dev/null | grep -iE "error|failed" >&2 || true
+  fi
 fi
 
 # --- reference clips ---------------------------------------------------------

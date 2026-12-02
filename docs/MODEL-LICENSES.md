@@ -1,0 +1,25 @@
+# Model licences
+
+Every model XploClone downloads, and what its licence allows. The machine-
+readable source is `api/model_licenses.json`. `tests/test_model_licenses.py`
+fails if the code can download a model that is not listed there, or if a
+pinned revision drifts. Checked on 2 Dec 2026 against the Hugging Face model
+cards and the upstream LICENSE files.
+
+| Model | Used for | Code | Weights | Commercial use |
+|---|---|---|---|---|
+| `ResembleAI/chatterbox-turbo` @ `749d1c1` | English voices, GPU | MIT | MIT | Yes |
+| `ResembleAI/chatterbox-nano` @ `71ccd1d` | English voices, CPU | MIT | MIT | Yes |
+| `k2-fsa/OmniVoice` @ `3fc979d` | Urdu voice (optional `--urdu`) | Apache-2.0 | **CC-BY-NC-4.0**; audio tokenizer: Boson Higgs Audio 2 Community License | **No** |
+
+Libraries pulled from GitHub at pinned commits: `resemble-ai/chatterbox`
+(`5de7a54`, MIT) and `resemble-ai/Perth` (`ff1c8ac`, MIT, the PerTh
+watermark).
+
+## What "non-commercial" means here
+
+XploClone is a private, personal learning project (owner-confirmed, Nov
+2026). Non-commercial weights are fine for that. **Before any commercial use,
+public offering or distribution, stop and re-check this table.** The Urdu
+engine would then have to be replaced or licensed. No weights are stored in
+this repo; they download at runtime into Docker volumes.
