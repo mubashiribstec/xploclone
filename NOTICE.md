@@ -12,11 +12,13 @@ consult each package's own licence file for its exact terms.
 
 - **Chatterbox Turbo** (`chatterbox-tts` git master 5de7a54, Hugging Face
   `ResembleAI/chatterbox-turbo`) — **MIT**, by Resemble AI. This is the
-  English TTS engine for `mubashir-en-us` / `mubashir-en-gb`. Its PerTh
-  watermark is preserved on every output; never strip it.
-- **resemble-perth** 1.0.1 — the PerTh watermark library used by
-  Chatterbox Turbo. Licence: see the `resemble-perth` package (MIT, as
-  distributed on PyPI).
+  English TTS engine for `mubashir-en-us` / `mubashir-en-gb`. It applies
+  the PerTh watermark inside `generate()`; never strip it.
+- **resemble-perth** (git `resemble-ai/Perth` @ `ff1c8ac`) — the PerTh
+  watermark library. Chatterbox uses it for English; the API also uses it
+  to mark Urdu output, which OmniVoice does not mark. MIT (LICENSE file
+  at that commit, checked 2026-12-02). Survival measured on the CPU path
+  only — see README "Watermark".
 
 ## Runtime libraries (selected — full pins in `uv.lock`)
 

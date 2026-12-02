@@ -15,7 +15,8 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 - FastAPI service (`api/`) — `GET /health`, `GET /metrics`,
   `GET /v1/voices`, `POST /v1/tts` (24 kHz WAV / PCM16, streaming).
   Chatterbox Turbo 350M (MIT) for English, lazy-loaded so the API starts
-  and tests without a GPU. PerTh watermark preserved on every output.
+  and tests without a GPU. Every output carries a PerTh watermark, labelled
+  per engine in `X-Watermark` (see "Watermark" below).
 - Next.js 16.4.3 web UI (`web/`) — single-owner admin UI behind a login
   (see below): Generate, Voices, API keys, and Health pages. The browser
   never talks to the GPU server; the API key never ships to the browser
@@ -197,13 +198,18 @@ PLAN-v1.md  PLAN-v2.md  AUDIT-v1.md   (plan history — v2 is authoritative)
 
 - Only Mubashir's voice. No voice-upload endpoint, no other voices.
 - Recordings / embeddings are sensitive personal data: encrypted at rest,
-  never in this (public) repo, never in logs. Outputs are streamed, not
-  stored, by default — there is no stored output to delete. If a
-  `store_output` option is ever added (Phase 5), stored outputs will be
-  deleted after 7 days.
-- PerTh watermark is preserved on every Chatterbox output. Never strip it.
-  The watermark is reported as `perth-unverified` until the watermark-
-  survival test passes on a real GPU output (see docs/BUILD-LOG.md).
+  never in this (public) repo, never in logs. New generations ARE stored
+  in the server-side Library (Docker volume, 1 GB cap, oldest first);
+  delete any of them on the Library page, or turn it off with
+  `XPLOCLONE_LIBRARY_MAX_MB=0`.
+- **Watermark (measured 2026-12-03, `scripts/benchmark/watermark_survival.py`):**
+  English is marked by Chatterbox itself; Urdu (OmniVoice has no marking)
+  is marked by the API with the same PerTh library after synthesis. On the
+  CPU path (Chatterbox Nano, OmniVoice) PerTh scored 1.0 as-is and after
+  16 kHz resampling, 8 kHz μ-law and MP3 128k/64k round trips; the
+  unwatermarked reference scored 0.0. So `X-Watermark` says
+  `perth-preserved` for Nano and Urdu, `perth-unverified` for Turbo (GPU
+  not measured), and `none` if the marker is unavailable. Never strip it.
 - Synthetic audio must be marked/disclosed per EU AI Act Art. 50
   (in force 2 Aug 2026; new systems have no grace period). Xplogent calls
   keep the AI + recording disclosure in the greeting.

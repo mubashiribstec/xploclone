@@ -18,7 +18,7 @@ next request):
       "gen_time_s": 1.1, "ttfa_ms": 180.0, "rtf": 0.262,
       "samples": 33600, "sample_rate": 8000, "format": "ulaw",
       "engine": "chatterbox-turbo", "voice": "mubashir-en-gb",
-      "watermark": "perth-unverified"}
+      "watermark": <per-engine label, see api/engine.py>}
     ← Server sends JSON: {"type": "error", "code": "...", "detail": "..."}
 
 TTFA is measured honestly: from the request arriving to the first
@@ -331,7 +331,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
                     "ttfa_ms": ttfa_ms,
                     "rtf": rtf,
                     "cache": "miss" if synthesized else "hit",
-                    "watermark": "perth-unverified",
+                    "watermark": REGISTRY.watermark_label(voice_id),
                     "preset": prosody.preset,
                 }
             },
@@ -353,7 +353,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
                 "format": "ulaw",
                 "engine": REGISTRY.engine_name,
                 "voice": voice_id,
-                "watermark": "perth-unverified",
+                "watermark": REGISTRY.watermark_label(voice_id),
             }
         )
     finally:
