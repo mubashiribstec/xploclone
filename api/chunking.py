@@ -35,15 +35,31 @@ def split_sentences(text: str) -> list[str]:
     return [p.strip() for p in parts if p.strip()]
 
 
-def chunk_text(text: str, max_chunk_chars: int = DEFAULT_MAX_CHUNK_CHARS) -> list[str]:
+def chunk_text(
+    text: str,
+    max_chunk_chars: int = DEFAULT_MAX_CHUNK_CHARS,
+    first_sentence_alone: bool = False,
+) -> list[str]:
     """Split text into synthesis chunks of at most ``max_chunk_chars``.
 
     Short sentences are joined with a space until the limit is reached, so
     the engine keeps natural prosody across short clauses.
+
+    ``first_sentence_alone`` (streaming paths, 2026-12-02): the first
+    sentence is its own chunk, so the first audio is ready after ONE
+    sentence. Without it, three short sentences were one chunk and the
+    first audio came only after all of them (measured TTFA 6.3 s on CPU).
     """
     sentences = split_sentences(text)
     chunks: list[str] = []
     current = ""
+    if first_sentence_alone and len(sentences) > 1:
+        first = sentences.pop(0)
+        if len(first) > max_chunk_chars:
+            pieces = _split_long_sentence(first, max_chunk_chars)
+            chunks.extend(pieces[:-1])
+            first = pieces[-1]
+        chunks.append(first)
     for sentence in sentences:
         pieces = [sentence]
         if len(sentence) > max_chunk_chars:

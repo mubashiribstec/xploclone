@@ -38,6 +38,22 @@ reference voice (no real person's voice was used).
 | Speed, 32 steps | RTF 18; same quality within noise |
 | Peak RAM | **4.2 GB** |
 
+**The reference clip's length sets the speed more than the text does.**
+The engine re-reads the whole clip at every decoding step:
+
+| Reference clip | 1.9 s sentence | 3.6 s sentence | Similarity | Whisper transcript |
+|---|---|---|---|---|
+| 14 s | 53 s | 48 s | 0.76 | correct |
+| 4 s | 17 s | 22 s | 0.55 | correct (identical) |
+
+A shorter clip is 2.5–3× faster but sounds less like you. Around 8–12 s is
+a sensible start (not measured). Replace the clip any time on the Voices
+page.
+
+Streaming (WebSocket) sends the first sentence on its own. Measured with a
+three-sentence Urdu text and the 14 s clip: first audio after 43 s, whole
+reply after 96 s.
+
 On the owner's VM (2 vCPUs, no AVX2) Urdu will be several times slower than
 this. That speed has not been measured. More vCPUs, plus AVX2 (ESXi EVC
 setting), help the most.

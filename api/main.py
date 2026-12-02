@@ -442,7 +442,9 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                 status_code=503,
                 detail={"code": exc.code, "message": exc.reason},
             ) from exc
-        return _streaming_pcm16_response(payload, chunks, started, cache_key, prosody)
+        # Streaming: the first sentence alone, so the first audio comes early.
+        stream_chunks = chunk_text(text, first_sentence_alone=True)
+        return _streaming_pcm16_response(payload, stream_chunks, started, cache_key, prosody)
     try:
         # Blocking GPU work off the event loop (M2).
         result = await asyncio.to_thread(REGISTRY.synthesize, payload.voice_id, chunks, prosody)
