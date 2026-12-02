@@ -2,7 +2,9 @@
 
 Adapted from VoiceStudio (debpalash/VoiceStudio,
 ``backend/api/routers/tts_stream.py``, AGPL-3.0-only) into XploClone,
-a private personal-learning repo. The protocol shape is VoiceStudio's
+a PUBLIC MIT-licensed repo — which the AGPL-3.0-only origin does not
+allow as-is; the licence decision is the owner's (NOTICE.md,
+docs/TELEPHONY-PORT-PHASE1.md). The protocol shape is VoiceStudio's
 (start frame, binary audio frames, done frame with measured TTFA);
 everything else is XploClone's own engine, voices and error contract.
 
@@ -11,14 +13,14 @@ next request):
     → Client sends JSON: {"voice_id": "mubashir-en-gb", "text": "...",
       "preset": "natural", ...}   (auth: ``?key=<api-key>`` in the URL)
     ← Server sends JSON: {"type": "start", "sample_rate": 8000,
-      "channels": 1, "format": "ulaw", "engine": "chatterbox-turbo",
+      "channels": 1, "format": "ulaw", "engine": "chatterbox-nano",
       "voice": "mubashir-en-gb"}
     ← Server sends binary μ-law frames, 160 bytes (20 ms) each
     ← Server sends JSON: {"type": "done", "duration_s": 4.2,
       "gen_time_s": 1.1, "ttfa_ms": 180.0, "rtf": 0.262,
       "samples": 33600, "sample_rate": 8000, "format": "ulaw",
-      "engine": "chatterbox-turbo", "voice": "mubashir-en-gb",
-      "watermark": "perth-unverified"}
+      "engine": "chatterbox-nano", "voice": "mubashir-en-gb",
+      "watermark": <per-engine label, see api/engine.py>}
     ← Server sends JSON: {"type": "error", "code": "...", "detail": "..."}
 
 TTFA is measured honestly: from the request arriving to the first
@@ -64,7 +66,7 @@ from .engine import REGISTRY, EngineUnavailable
 from .logging_config import logger
 from .metrics import METRICS
 from .prosody import ProsodySettings, resolve_prosody
-from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE
+from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, URDU_QUEUE
 from .telephony_audio import FRAME_BYTES, PHONE_SAMPLE_RATE, ULAW_SILENCE
 from .telephony_session import render_ulaw
 from .text_pipeline import prepare_text
@@ -196,7 +198,8 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             {"type": "error", "code": "empty_text", "detail": "Text is empty after normalisation."}
         )
         return
-    acquired = await SYNTHESIS_QUEUE.acquire(f"{voice_id} (stream, {len(text)} chars)")
+    slot = URDU_QUEUE if voice_id == "mubashir-ur" else SYNTHESIS_QUEUE  # audit P1-7
+    acquired = await slot.acquire(f"{voice_id} (stream, {len(text)} chars)")
     if not acquired:
         latency_ms = (time.perf_counter() - t0) * 1000.0
         METRICS.record(voice_id, "503", latency_ms, error_code="engine_busy")
@@ -204,7 +207,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             {
                 "type": "error",
                 "code": "engine_busy",
-                "detail": SYNTHESIS_QUEUE.busy_message(),
+                "detail": slot.busy_message(),
                 "retry_after": 5,
             }
         )
@@ -247,7 +250,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
                             "sample_rate": PHONE_SAMPLE_RATE,
                             "channels": 1,
                             "format": "ulaw",
-                            "engine": REGISTRY.engine_name,
+                            "engine": REGISTRY.engine_label(voice_id),
                             "voice": voice_id,
                         }
                     )
@@ -331,7 +334,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
                     "ttfa_ms": ttfa_ms,
                     "rtf": rtf,
                     "cache": "miss" if synthesized else "hit",
-                    "watermark": "perth-unverified",
+                    "watermark": REGISTRY.watermark_label(voice_id),
                     "preset": prosody.preset,
                 }
             },
@@ -351,13 +354,13 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
                 "samples": sent_bytes,
                 "sample_rate": PHONE_SAMPLE_RATE,
                 "format": "ulaw",
-                "engine": REGISTRY.engine_name,
+                "engine": REGISTRY.engine_label(voice_id),
                 "voice": voice_id,
-                "watermark": "perth-unverified",
+                "watermark": REGISTRY.watermark_label(voice_id),
             }
         )
     finally:
-        SYNTHESIS_QUEUE.release()
+        slot.release()
 
 
 @router.websocket("/v1/tts/stream")

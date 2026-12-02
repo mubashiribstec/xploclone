@@ -29,3 +29,19 @@ export function requireWebSession(req: Request): { ok: true; session: string } |
   if (!verifySession(token)) return { ok: false, status: 401 };
   return { ok: true, session: token as string };
 }
+
+// Failed-login limit (audit P1-4). A single owner, so one global bucket:
+// after 10 wrong passwords in a minute every login attempt gets 429 until
+// the minute passes. Slows password guessing; resets on restart.
+const loginFailures: number[] = [];
+export const MAX_LOGIN_FAILURES_PER_MIN = 10;
+
+export function loginBlockedFor(now = Date.now() / 1000): number {
+  while (loginFailures.length && loginFailures[0] <= now - 60) loginFailures.shift();
+  if (loginFailures.length < MAX_LOGIN_FAILURES_PER_MIN) return 0;
+  return Math.max(1, Math.ceil(60 - (now - loginFailures[0])));
+}
+
+export function recordLoginFailure(now = Date.now() / 1000): void {
+  loginFailures.push(now);
+}

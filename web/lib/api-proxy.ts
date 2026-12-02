@@ -32,6 +32,9 @@ export async function proxyToApi(req: Request, path: string, opts: Options = {})
         ...(hasBody ? { "Content-Type": "application/json" } : {}),
       },
       body: hasBody ? await req.text() : undefined,
+      // Library / clip calls are quick: 60 s, and stop when the browser
+      // goes away (audit P2: no explicit timeout before).
+      signal: AbortSignal.any([AbortSignal.timeout(60_000), req.signal]),
     });
   } catch {
     return NextResponse.json(

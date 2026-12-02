@@ -24,9 +24,10 @@ class UrduEngineError(RuntimeError):
 
 
 class UrduEngine:
-    def __init__(self, url: str, timeout_s: float) -> None:
+    def __init__(self, url: str, timeout_s: float, token: str = "") -> None:
         self.url = url
         self.timeout_s = timeout_s
+        self._token = token  # shared secret with the Urdu container; never logged
         self._cached: tuple[float, str] = (0.0, "")
 
     @property
@@ -56,6 +57,7 @@ class UrduEngine:
             r = httpx.post(
                 f"{self.url}/synthesize",
                 json={"text": text, "ref_file": URDU_REF_FILE, "ref_text": ref_text},
+                headers={"Authorization": f"Bearer {self._token}"} if self._token else {},
                 timeout=self.timeout_s,
                 trust_env=False,
             )

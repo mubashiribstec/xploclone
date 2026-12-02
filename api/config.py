@@ -10,6 +10,19 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+NANO_REVISION_PIN = "71ccd1d0081b430592cea481f4307e764e07bc64"
+TURBO_REVISION_PIN = "749d1c1a46eb10492095d68fbcf55691ccf137cd"
+
+
+def _pinned_env(name: str, pin: str) -> str:
+    """A model revision from the environment, or the pin when unset OR empty.
+
+    Audit P1-2: Compose's env_file turns ``NAME=`` into "", and
+    ``os.environ.get(name, pin)`` then returned "" — which downloaded the
+    model repo's moving default branch instead of the pinned snapshot.
+    """
+    return os.environ.get(name, "").strip() or pin
+
 
 def _int_env(name: str, default: int) -> int:
     try:
@@ -37,8 +50,8 @@ class Settings:
     # the Nano weights must match the git-master chatterbox code
     # (see pyproject.toml). Turbo's revision is pinned by default
     # and must never be left empty.
-    chatterbox_nano_revision: str = os.environ.get(
-        "XPLOCLONE_CHATTERBOX_NANO_REVISION", "71ccd1d0081b430592cea481f4307e764e07bc64"
+    chatterbox_nano_revision: str = _pinned_env(
+        "XPLOCLONE_CHATTERBOX_NANO_REVISION", NANO_REVISION_PIN
     )
     # Torch threads on CPU (0 = torch default, usually #cores). Set to 8
     # for Nano's vendor-claimed 3x real-time (8 threads).
@@ -50,13 +63,17 @@ class Settings:
     cache_ttl_s: int = _int_env("XPLOCLONE_AUDIO_CACHE_TTL_S", 3600)
     cache_max_entries: int = _int_env("XPLOCLONE_AUDIO_CACHE_MAX_ENTRIES", 32)
     ref_dir: str = os.environ.get("XPLOCLONE_REF_DIR", "api/reference")
-    chatterbox_revision: str = os.environ.get(
-        "XPLOCLONE_CHATTERBOX_REVISION",
-        "749d1c1a46eb10492095d68fbcf55691ccf137cd",
-    )
+    chatterbox_revision: str = _pinned_env("XPLOCLONE_CHATTERBOX_REVISION", TURBO_REVISION_PIN)
     rate_limit_per_min: int = _int_env("XPLOCLONE_RATE_LIMIT_PER_MIN", 60)
     queue_max: int = _int_env("XPLOCLONE_QUEUE_MAX", 10)
-    request_timeout_s: int = _int_env("XPLOCLONE_REQUEST_TIMEOUT_S", 30)
+    # How long a request waits for the synthesis slot. 30 s on GPU; on CPU a
+    # single job runs for minutes, so the default is 15 min there whether or
+    # not docker-compose.cpu.yml is used (audit P2: the long wait used to
+    # exist only on the Compose path).
+    request_timeout_s: int = _int_env(
+        "XPLOCLONE_REQUEST_TIMEOUT_S",
+        900 if os.environ.get("XPLOCLONE_DEVICE", "cuda") == "cpu" else 30,
+    )
     max_chars: int = _int_env("XPLOCLONE_MAX_CHARS", 5000)
     # Hosts allowed by TrustedHostMiddleware (m17). Same-origin via the
     # Next.js proxy only; direct browser calls are not supported.
@@ -82,6 +99,8 @@ class Settings:
     urdu_url: str = os.environ.get("XPLOCLONE_URDU_URL", "").strip().rstrip("/")
     # CPU Urdu is slow (measured RTF ~10 on 4 cores): allow long renders.
     urdu_timeout_s: int = _int_env("XPLOCLONE_URDU_TIMEOUT_S", 1800)
+    # Shared secret sent to the Urdu container (audit P2). Never logged.
+    urdu_token: str = os.environ.get("XPLOCLONE_URDU_TOKEN", "").strip()
     # Library of generated audio (api/library.py). MAX_MB=0 turns it off.
     library_dir: str = os.environ.get("XPLOCLONE_LIBRARY_DIR", "data/library")
     library_max_mb: int = _int_env("XPLOCLONE_LIBRARY_MAX_MB", 1024)

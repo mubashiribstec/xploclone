@@ -11,7 +11,8 @@ Error contract (never silent fallback):
   unknown preset (invalid_preset). 422 out-of-range prosody knob.
 - 401 invalid or missing API key.
 - 429 rate limit exceeded (Retry-After header).
-- 503 engine_unavailable (Urdu, or English engine/reference missing),
+- 503 engine_unavailable (Urdu engine not installed/loading or no Urdu
+  recording, or English engine/reference missing),
   engine_busy (queue full / timeout, Retry-After header),
   auth_not_configured (no key hash set and dev mode off),
   synthesis_failed (unexpected synthesis error — generic message only).
@@ -20,8 +21,9 @@ Synthesis runs off the event loop (M2): ``REGISTRY.synthesize`` is
 blocking GPU work, so it is executed via ``asyncio.to_thread`` — a long
 generation must not stall ``/health`` or other requests.
 
-Live-call WebSocket streaming, fine-tuning, and hardening are NOT in
-this build (Phase 3/4/5) — see README "Not built yet".
+The live-call WebSocket (WS /v1/tts/stream, 8 kHz μ-law, English only)
+is in ``api/telephony_stream.py``. Barge-in / Gate 3, fine-tuning and
+hardening are NOT in this build — see README "Not built yet".
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -56,7 +59,7 @@ from .prosody import (
     ProsodySettings,
     resolve_prosody,
 )
-from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, RateLimiter
+from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, URDU_QUEUE, RateLimiter, SynthesisQueue
 from .reference_library import ClipStore
 from .reference_upload import (
     MAX_UPLOAD_BYTES,
@@ -67,7 +70,7 @@ from .reference_upload import (
 )
 from .telephony_stream import router as telephony_stream_router
 from .text_pipeline import prepare_text
-from .voices import ENGLISH_VOICE_IDS, VOICES, get_voice
+from .voices import VOICES, get_voice
 
 
 @asynccontextmanager
@@ -107,7 +110,14 @@ rate_limiter = RATE_LIMITER
 # Coarse per-IP limiter, applied BEFORE auth (m5): unauthenticated
 # requests must not be able to flood the 401 path for free.
 ip_limiter = RateLimiter(per_min=120)
-synthesis_queue = SYNTHESIS_QUEUE
+synthesis_queue = SYNTHESIS_QUEUE  # English
+urdu_queue = URDU_QUEUE  # Urdu: its own slot (audit P1-7)
+
+
+def _queue_for(voice_id: str) -> SynthesisQueue:
+    return urdu_queue if voice_id == "mubashir-ur" else synthesis_queue
+
+
 # Identical-request audio cache (in-memory, per process). Keyed by
 # (voice_id, normalised text, format, prosody); see api/cache.py.
 AUDIO_CACHE = AudioCache(ttl_s=SETTINGS.cache_ttl_s, max_entries=SETTINGS.cache_max_entries)
@@ -144,27 +154,51 @@ class TTSRequest(BaseModel):
     take: int = Field(1, ge=1, le=10)
 
 
-@app.middleware("http")
-async def request_logging(request: Request, call_next):  # type: ignore[no-untyped-def]
-    request_id = str(uuid.uuid4())[:8]
-    started = time.monotonic()
-    response = await call_next(request)
-    latency_ms = (time.monotonic() - started) * 1000.0
-    # Never log text content, audio, or API keys — only metadata.
-    logger.info(
-        "request",
-        extra={
-            "fields": {
-                "request_id": request_id,
-                "method": request.method,
-                "path": request.url.path,
-                "status": response.status_code,
-                "latency_ms": round(latency_ms, 1),
-            }
-        },
-    )
-    response.headers["X-Request-Id"] = request_id
-    return response
+class RequestLoggingMiddleware:
+    """Pure ASGI request logging + ``X-Request-Id``.
+
+    Not ``@app.middleware("http")`` (Starlette's BaseHTTPMiddleware): that one
+    re-streams the body and ends it CLEANLY when the app raises mid-stream,
+    so a truncated pcm16 stream reached the client as a complete 200
+    (audit P1-8). It also hid client disconnects from ``request.receive``.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = str(uuid.uuid4())[:8]
+        started = time.monotonic()
+
+        async def send_with_id(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
+                message["headers"] = [
+                    *message["headers"],
+                    (b"x-request-id", request_id.encode()),
+                ]
+                # Never log text content, audio, or API keys — only metadata.
+                logger.info(
+                    "request",
+                    extra={
+                        "fields": {
+                            "request_id": request_id,
+                            "method": scope.get("method", ""),
+                            "path": scope.get("path", ""),
+                            "status": message["status"],
+                            "latency_ms": round((time.monotonic() - started) * 1000.0, 1),
+                        }
+                    },
+                )
+            await send(message)
+
+        await self.app(scope, receive, send_with_id)
+
+
+app.add_middleware(RequestLoggingMiddleware)
 
 
 @app.get("/health")
@@ -189,7 +223,7 @@ def health() -> dict[str, object]:
         },
         "voices": {v.voice_id: REGISTRY.status(v.voice_id) for v in VOICES},
         # What holds the single synthesis slot right now (2026-12-02).
-        "synthesis": synthesis_queue.snapshot(),
+        "synthesis": {"english": synthesis_queue.snapshot(), "urdu": urdu_queue.snapshot()},
         "device": SETTINGS.device,
         "engine": SETTINGS.engine,
         "engine_name": REGISTRY.engine_name,
@@ -217,11 +251,7 @@ def list_voices() -> dict[str, object]:
                 "accent": v.accent,
                 # The engine that actually serves this voice right now
                 # (chatterbox-nano in CPU mode), not a fixed label.
-                "engine": (
-                    f"chatterbox-{REGISTRY.engine_name}"
-                    if v.voice_id in ENGLISH_VOICE_IDS
-                    else ("omnivoice" if REGISTRY.urdu.configured else v.engine)
-                ),
+                "engine": REGISTRY.engine_label(v.voice_id),
                 "status": REGISTRY.status(v.voice_id),
                 "description": v.description,
             }
@@ -550,7 +580,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                     "chunks": len(chunks),
                     "latency_ms": round(latency_ms, 1),
                     "cache": "hit",
-                    "watermark": "perth-unverified",
+                    "watermark": REGISTRY.watermark_label(payload.voice_id),
                     "preset": prosody.preset,
                     "exaggeration": prosody.exaggeration,
                     "cfg_weight": prosody.cfg_weight,
@@ -562,7 +592,8 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             payload, cached_pcm, latency_ms, cache="hit", prosody=prosody,
             library_id=LIBRARY_IDS.get(cache_key),
         )  # fmt: skip
-    acquired = await synthesis_queue.acquire(f"{payload.voice_id} ({len(payload.text)} chars)")
+    queue = _queue_for(payload.voice_id)
+    acquired = await queue.acquire(f"{payload.voice_id} ({len(payload.text)} chars)")
     if not acquired:
         latency = (time.monotonic() - started) * 1000.0
         METRICS.record(payload.voice_id, "503", latency, error_code="engine_busy")
@@ -572,7 +603,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                 "detail": {
                     "code": "engine_busy",
                     # Says WHAT is running and for how long (2026-12-02).
-                    "message": synthesis_queue.busy_message(),
+                    "message": queue.busy_message(),
                 }
             },
             headers={"Retry-After": "30"},
@@ -582,7 +613,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     # instead of synthesising the same audio a second time.
     late_hit = AUDIO_CACHE.get(cache_key)
     if late_hit is not None:
-        synthesis_queue.release()
+        queue.release()
         latency_ms = (time.monotonic() - started) * 1000.0
         METRICS.record(payload.voice_id, "200", latency_ms, chars=len(payload.text))
         return _audio_response(
@@ -596,7 +627,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         try:
             await asyncio.to_thread(REGISTRY.ensure_loaded, payload.voice_id)
         except EngineUnavailable as exc:
-            synthesis_queue.release()
+            queue.release()
             latency = (time.monotonic() - started) * 1000.0
             METRICS.record(payload.voice_id, "503", latency, error_code=exc.code)
             raise HTTPException(
@@ -605,18 +636,16 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             ) from exc
         # Streaming: the first sentence alone, so the first audio comes early.
         stream_chunks = chunk_text(text, first_sentence_alone=True)
-        return _streaming_pcm16_response(payload, stream_chunks, started, cache_key, prosody)
+        return _streaming_pcm16_response(payload, stream_chunks, started, cache_key, prosody, queue)
     # Stop between chunks if the client goes away (reload, closed tab): on a
     # CPU a job can run for minutes, and finishing it for nobody held the
     # only synthesis slot (2026-12-02).
     client_gone = threading.Event()
 
     async def _watch_client() -> None:
-        # A blocking receive, not request.is_disconnected(): that one peeks
-        # with an already-cancelled scope, and the logging middleware's
-        # receive wrapper (BaseHTTPMiddleware) needs a task group, so the
-        # peek could never see a disconnect. The body is already read; the
-        # next message is the disconnect when the client leaves.
+        # A blocking receive, not request.is_disconnected(): that one only
+        # peeks. The body is already read; the next message is the
+        # disconnect when the client leaves.
         while not client_gone.is_set():
             message = await request.receive()
             if message.get("type") == "http.disconnect":
@@ -663,7 +692,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     finally:
         SYNTHESIS_CANCEL.reset(cancel_token)
         watcher.cancel()
-        synthesis_queue.release()
+        queue.release()
 
     latency_ms = (time.monotonic() - started) * 1000.0
     METRICS.record(payload.voice_id, "200", latency_ms, chars=len(payload.text))
@@ -715,7 +744,6 @@ def _save_to_library(
     cache_key: str,
 ) -> str | None:
     """Keep a new generation in the library (blocking file IO: run in a thread)."""
-    is_urdu = payload.voice_id == "mubashir-ur"
     selection = ClipStore(REGISTRY.ref_dir).list(payload.voice_id)["selection"]
     item_id = LIBRARY.save(
         pcm16,
@@ -727,7 +755,8 @@ def _save_to_library(
             "take": payload.take,
             "chars": len(payload.text),
             "latency_ms": round(latency_ms, 1),
-            "engine": "omnivoice" if is_urdu else f"chatterbox-{REGISTRY.engine_name}",
+            "engine": REGISTRY.engine_label(payload.voice_id),
+            "watermark": REGISTRY.watermark_label(payload.voice_id),
             "reference_clip": (selection.get("active") or {}).get("clip"),
         },
     )
@@ -766,7 +795,7 @@ def _audio_response(
             "X-XploClone-Voice": payload.voice_id,
             "X-XploClone-Chars": str(len(payload.text)),
             "X-XploClone-Latency-Ms": f"{latency_ms:.1f}",
-            "X-Watermark": "perth-unverified",
+            "X-Watermark": REGISTRY.watermark_label(payload.voice_id),
             "X-Cache": cache,
             "X-Take": str(payload.take),
             **({"X-Library-Id": library_id} if library_id else {}),
@@ -778,12 +807,19 @@ def _audio_response(
     )
 
 
+class StreamAborted(RuntimeError):
+    """Raised mid-stream so the server aborts the chunked response (no final
+    zero-length chunk). Clients then report an incomplete transfer instead of
+    accepting truncated audio as a complete 200 (audit P1-8)."""
+
+
 def _streaming_pcm16_response(
     payload: TTSRequest,
     chunks: list[str],
     started: float,
     cache_key: str,
     prosody: ProsodySettings,
+    queue: SynthesisQueue,
 ) -> StreamingResponse:
     """Per-sentence streaming response for pcm16.
 
@@ -809,15 +845,15 @@ def _streaming_pcm16_response(
                         REGISTRY.synthesize_one, payload.voice_id, chunk, prosody
                     )
                 except EngineUnavailable as exc:
-                    # Engine died mid-stream: log server-side; the client
-                    # sees a truncated stream, which is why callers
-                    # should treat a short body as a failure, not audio.
+                    # Engine died mid-stream. The 200 status is already sent,
+                    # so ABORT the chunked response (audit P1-8): the client
+                    # sees an incomplete transfer, not a clean, short body.
                     error_code = exc.code
                     logger.error(
                         "streaming synthesis failed",
                         extra={"fields": {"voice_id": payload.voice_id, "error": exc.reason}},
                     )
-                    return
+                    raise StreamAborted(error_code) from exc
                 except Exception as exc:  # noqa: BLE001 — same m10 rule
                     error_code = "synthesis_failed"
                     logger.error(
@@ -829,12 +865,12 @@ def _streaming_pcm16_response(
                             }
                         },
                     )
-                    return
+                    raise StreamAborted(error_code) from exc
                 collected.append(pcm)
                 yield pcm
             completed = True
         finally:
-            synthesis_queue.release()
+            queue.release()
             latency_ms = (time.monotonic() - started) * 1000.0
             if completed:
                 AUDIO_CACHE.put(cache_key, b"".join(collected))
@@ -856,7 +892,7 @@ def _streaming_pcm16_response(
         headers={
             "X-XploClone-Voice": payload.voice_id,
             "X-XploClone-Chars": str(len(payload.text)),
-            "X-Watermark": "perth-unverified",
+            "X-Watermark": REGISTRY.watermark_label(payload.voice_id),
             "X-Cache": "miss",
             "X-Streaming": "per-sentence",
             **_prosody_headers(prosody),

@@ -12,7 +12,8 @@ Wrong / missing key → 401. No key hash configured and dev mode off →
 503 `auth_not_configured`.
 
 Limits: max 5,000 chars/request, 60 req/min per key, 1 concurrent
-synthesis (FIFO queue max 10, 30 s timeout → 503 `engine_busy`).
+synthesis per language (English and Urdu have separate slots;
+FIFO queue max 10 per engine slot; a request waits up to 30 s on GPU, 15 min on CPU (`XPLOCLONE_REQUEST_TIMEOUT_S`) → 503 `engine_busy`).
 
 ## GET /health — public
 
@@ -138,8 +139,9 @@ never flattened to commas. No fake breath sounds, no added words.
 Response: `200` with `audio/wav` (24 kHz, 16-bit, mono) or
 `audio/L16; rate=24000` for pcm16. Headers:
 `X-XploClone-Voice`, `X-XploClone-Chars`, `X-XploClone-Latency-Ms`
-(whole-file responses only), `X-Watermark: perth-unverified`
-(until the GPU watermark-survival test passes),
+(whole-file responses only), `X-Watermark` (per engine: `perth-preserved` for Nano and Urdu —
+measured through 8 kHz μ-law and MP3 on 2026-12-03 — `perth-unverified`
+for Turbo until the GPU test is run, `none` if the marker is unavailable),
 `X-Cache: hit|miss`, `X-XploClone-Preset`, and the honest effective
 flags `X-Prosody-Exaggeration-Effective: false` /
 `X-Prosody-CFG-Effective: false` (Turbo), and for pcm16
@@ -172,13 +174,28 @@ synthesis entirely and returns `X-Cache: hit`.
 | 422 | — | out-of-range prosody knob (`exaggeration`/`cfg_weight` 0–1, `temperature` 0.1–1.5, `top_p` 0.05–1, `repetition_penalty` 1–2) |
 | 401 | — | missing / invalid API key |
 | 429 | `rate_limited` | 60 req/min per key (Retry-After header) |
-| 503 | `engine_unavailable` | Urdu (no engine yet), or English engine/reference missing |
+| 503 | `engine_unavailable` | Urdu engine not installed / still loading / no Urdu recording, or English engine/reference missing |
 | 503 | `engine_busy` | queue full / timed out (Retry-After: 5) |
 | 503 | `auth_not_configured` | no key hash set and dev mode off |
 | 503 | `synthesis_failed` | unexpected synthesis error (generic message only) |
 
-A truncated pcm16 stream (stream ends early) must be treated as a
-failure, not as audio — retry the request.
+**Mid-stream failures (pcm16 streaming, audit P1-8, 2026-12-03).** The
+`200` and headers are sent before the first sentence, so a failure on a
+later sentence cannot change the status. Instead the server **aborts the
+chunked transfer**: the connection closes without the final zero-length
+chunk. Every HTTP client reports this as an error — e.g. httpx raises
+`RemoteProtocolError` ("incomplete chunked read"), `curl` exits with code
+18, browser `fetch` rejects while reading the body. Callers must:
+
+- treat any stream that does not end cleanly as a failure, never as
+  shorter audio;
+- not play or store the partial audio as a finished result;
+- retry the request (a truncated stream is never cached, so the retry is
+  a fresh synthesis).
+
+The failure is recorded server-side as a `503` with code
+`synthesis_failed` / `engine_unavailable` in `/metrics`. Tested on a real
+uvicorn server in `tests/test_streaming_cpu.py`.
 
 ## Web UI proxy routes (Next.js, login-gated)
 

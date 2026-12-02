@@ -1,0 +1,10 @@
+# gitleaks allowlist (audit P1-5, 2026-12-03). Each entry is ONE reviewed
+# finding in history, by fingerprint — never a whole file or rule.
+#
+# Prose in the build log ("... slider moves, no API-down retry,"): the
+# generic-api-key rule matched ordinary words. Not a secret.
+0374c4e22832c01cdd0e5e161ff39226748adbd9:docs/BUILD-LOG.md:generic-api-key:395
+# SHA-256 of the PUBLIC dev key "dev-only-key-change-me" (documented in the
+# same file at the time; removed in audit M7). A hash of a published,
+# retired value — not a credential.
+70b66db37516f65e64dcd4609d6508f68f9f366b:.env.example:generic-api-key:8

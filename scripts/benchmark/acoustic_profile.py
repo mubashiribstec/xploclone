@@ -253,13 +253,24 @@ def estimate_f0_autocorr(
         ac = np.fft.irfft(spec * np.conj(spec))[: frame_n + 1]
         if ac[0] <= 0:
             continue
-        ac = ac / ac[0]
+        # Unbiased (overlap-normalised) autocorrelation: the raw one decays
+        # with lag, which favours half the true period — octave-UP errors
+        # (found 2026-12-03 against pyin on a flat synthetic voice).
+        ac = ac / ac[0] * frame_n / (frame_n - np.arange(frame_n + 1)).clip(1)
         window = ac[min_lag : max_lag + 1]
         if len(window) == 0:
             continue
-        k = int(np.argmax(window))
-        if window[k] < 0.45:
+        k_max = int(np.argmax(window))
+        if window[k_max] < 0.45:
             continue
+        # The unbiased ACF peaks almost equally at every multiple of the
+        # period, so take the SHORTEST-lag local peak within 10% of the
+        # best one (otherwise it would pick a sub-octave).
+        k = k_max
+        for j in range(1, k_max):
+            if window[j] >= 0.9 * window[k_max] and window[j - 1] <= window[j] >= window[j + 1]:
+                k = j
+                break
         lag = min_lag + k
         # Parabolic interpolation around the peak.
         if 0 < k < len(window) - 1:
@@ -269,7 +280,31 @@ def estimate_f0_autocorr(
             lag = lag + float(np.clip(shift, -0.5, 0.5))
         f0[i] = sr / lag
         voiced[i] = True
-    return f0, voiced, times
+    return _fix_octave_jumps(f0, voiced), voiced, times
+
+
+def _fix_octave_jumps(f0: np.ndarray, voiced: np.ndarray) -> np.ndarray:
+    """Fold single-tracker octave errors back toward the file's median F0.
+
+    An autocorrelation tracker locks onto half or double the period now
+    and then; one such frame adds ~12 semitones of fake range and huge
+    "jitter". A frame more than ~0.8 octave (x1.75) above or below the
+    voiced median is halved or doubled. Real speech moves that far only
+    in rare yelps; pyin (preferred when librosa is installed) needs no
+    such fold.
+    """
+    out = f0.copy()
+    if not voiced.any():
+        return out
+    med = float(np.nanmedian(out[voiced]))
+    for i in np.flatnonzero(voiced):
+        v = out[i]
+        while v > med * 1.75:
+            v /= 2.0
+        while v < med / 1.75:
+            v *= 2.0
+        out[i] = v
+    return out
 
 
 def estimate_f0_pyin(y: np.ndarray, sr: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:

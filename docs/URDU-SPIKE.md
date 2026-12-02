@@ -92,3 +92,31 @@ test date).
   "in research" in the README.
 
 Decided by: ________ Date: ________
+
+## 6. Cross-language accent decision (E4) — OWNER DECISION, NOT TAKEN
+
+Recorded 2026-12-03 (voice-cloning skill v3, `language-differences-cloning.md` §1):
+the accent a voice has in another language is a design choice. It must be
+chosen per language, by the owner, never left to the engine's default.
+
+What XploClone does today (the silent default this section replaces):
+- English (`mubashir-en-us`, `mubashir-en-gb`): cloned from the owner's own
+  recordings in a deliberate US / British accent (`docs/recording-scripts/`).
+- Urdu (`mubashir-ur`): the Voices page accepts **any** clip of the owner,
+  including an English one ("the engine copies the voice across languages",
+  `docs/URDU-ENGINE.md`). Then OmniVoice decides the accent of the Urdu
+  output — nobody chose it.
+
+The two options, per target language:
+
+| | Option A — "him speaking that language as he does" | Option B — "a native-sounding voice in that language" |
+|---|---|---|
+| Urdu output | sounds like Mubashir speaking Urdu: his own Urdu accent and regional features | correct native Urdu, but not his identity: it sounds like a native Urdu speaker, not like him |
+| English output | his English as he speaks it, Pakistani features kept where he has them; or the deliberate US/GB accents he records | a native US/GB voice — then it is not a clone of him at all |
+| Needed | a reference recording **in the target language** (Urdu clip for Urdu; English clips for English). The Voices page would refuse a cross-language clip for Urdu | no cloning for that language: a native TTS voice instead (and disclosure that it is not his voice) |
+| Blind test | accent arm asks "does this sound like HIM?" plus native intelligibility | accent arm asks native listeners "native or not?" |
+
+The skill's guidance is that Option A fits a personal clone; that is
+guidance, not a decision. Until the owner picks, nothing in the code changes.
+If he picks A for Urdu, the follow-up is small: require an Urdu clip with an
+Urdu transcript on the Urdu card (today an English clip is accepted).

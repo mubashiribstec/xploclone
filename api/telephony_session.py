@@ -47,7 +47,7 @@ from .chunking import chunk_text
 from .engine import REGISTRY, EngineUnavailable
 from .logging_config import logger
 from .prosody import DEFAULT_PROSODY, ProsodySettings
-from .rate_limit import SYNTHESIS_QUEUE
+from .rate_limit import SYNTHESIS_QUEUE, URDU_QUEUE
 from .telephony_audio import FRAME_BYTES, PHONE_SAMPLE_RATE, ULAW_SILENCE, pcm16_to_ulaw
 
 END_MARK = "xploclone-end"
@@ -367,7 +367,14 @@ def _speech_key(
     # Prosody is part of the key (review fix 2026-11-08): without it a
     # "firm" request was answered with a cached "natural" render — a
     # silent substitution. POST /v1/tts's cache already keys on it.
-    return (text, voice, language or "", REGISTRY.engine_name, clip, prosody.cache_fragment())
+    return (
+        text,
+        voice,
+        language or "",
+        REGISTRY.engine_label(voice),
+        clip,
+        prosody.cache_fragment(),
+    )
 
 
 class _Render:
@@ -423,15 +430,16 @@ async def _xploclone_synthesizer(
     # could synthesise on the GPU alongside POST /v1/tts. The WebSocket
     # handler acquires the slot itself and passes its own synthesizer,
     # so it never reaches this function (no double acquire).
-    if not await SYNTHESIS_QUEUE.acquire(f"{voice_id} (phone call)"):
-        raise EngineBusy(voice_id, SYNTHESIS_QUEUE.busy_message())
+    slot = URDU_QUEUE if voice_id == "mubashir-ur" else SYNTHESIS_QUEUE  # audit P1-7
+    if not await slot.acquire(f"{voice_id} (phone call)"):
+        raise EngineBusy(voice_id, slot.busy_message())
     try:
         await asyncio.to_thread(REGISTRY.ensure_loaded, voice_id)
         for chunk in chunks:
             pcm = await asyncio.to_thread(REGISTRY.synthesize_one, voice_id, chunk, prosody)
             yield pcm, SAMPLE_RATE
     finally:
-        SYNTHESIS_QUEUE.release()
+        slot.release()
 
 
 async def _produce(

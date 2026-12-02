@@ -1,0 +1,21 @@
+{
+  "_status": "DRAFT 2026-12-03 — owner to approve or replace before the test day. Held-out text: none of these sentences are in docs/recording-scripts/, so a clone is never scored on words its reference already contains. Same 10 texts for en-us and en-gb, so the accent arm compares like with like.",
+  "_categories": "3 short (1 sentence) / 4 medium (3-5 sentences) / 3 long (1 paragraph); statements, questions, numbers, names, postcodes, recruitment (Xplogent) and product (xplosole) phrases.",
+  "scripts": [
+    {"id": "01", "length": "short", "text": "Thanks for calling, I will be with you in just a moment."},
+    {"id": "02", "length": "short", "text": "Could you confirm the best number to reach you on this afternoon?"},
+    {"id": "03", "length": "short", "text": "Your interview is booked for Thursday the fourteenth at ten past three."},
+    {"id": "04", "length": "medium", "text": "We received your application for the warehouse supervisor role. The hiring manager would like a short call first. It should take about fifteen minutes. Does Monday or Tuesday suit you better?"},
+    {"id": "05", "length": "medium", "text": "The parcel is going to 42 Kingsley Road, postcode SW1A 2AA. It left our depot at 7:45 this morning. You should have it before six this evening."},
+    {"id": "06", "length": "medium", "text": "Sarah Okafor and Daniel Whitmore both asked about the night shift. I have sent them the same details. If either of them calls back, please put them straight through to me."},
+    {"id": "07", "length": "medium", "text": "xplosole keeps every invoice in one place. You can search by client, by date, or by amount. Nothing is deleted unless you ask for it. Would you like a short demo next week?"},
+    {"id": "08", "length": "long", "text": "Before we start, let me explain how the process works. First, we look at your experience and the kind of role you want. Then we match you with two or three employers who are hiring right now. You will never be put forward for a job without your permission, and you can stop at any time. Most people hear back within ten working days."},
+    {"id": "09", "length": "long", "text": "I know the last quarter was difficult, so here are the numbers plainly. Revenue was down eight point five percent, but costs fell faster, by just over eleven percent. Cash in the bank is one hundred and thirty-two thousand pounds. That gives us roughly nine months of runway at today's spending, which is more than we had in the spring."},
+    {"id": "10", "length": "long", "text": "If you are hearing this message, our office is closed for the evening. We open again tomorrow at half past eight. For anything urgent about a placement that starts tomorrow, press one and you will reach the on-call recruiter. For everything else, leave your name and a short message after the tone, and we will call you back first thing in the morning."}
+  ],
+  "accent_minimal_set": {
+    "_note": "Accent arm (improvement 1): each word in a neutral carrier sentence, generated for BOTH en-us and en-gb with the same text. Listeners only answer the accent question for these clips.",
+    "carrier": "The next word is {word}, and I will say it again: {word}.",
+    "words": ["car", "park", "bath", "dance", "schedule", "tomato", "herb", "water", "better", "about", "laugh", "grass", "clerk", "vase", "leisure"]
+  }
+}

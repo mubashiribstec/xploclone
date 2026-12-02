@@ -32,7 +32,7 @@ def test_voices_lists_only_three(client) -> None:  # type: ignore[no-untyped-def
     ]
     urdu = voices[2]
     assert urdu["status"] == "unavailable"
-    assert urdu["engine"] == "tbd-urdu-spike"
+    assert urdu["engine"] == "omnivoice-not-installed"
 
 
 def test_metrics_endpoint(client) -> None:  # type: ignore[no-untyped-def]
@@ -209,4 +209,4 @@ def test_health_and_voices_report_the_active_engine(client, monkeypatch) -> None
     assert health["engines"]["en"] == "loaded"
     voices = {v["voice_id"]: v for v in client.get("/v1/voices").json()["voices"]}
     assert voices["mubashir-en-us"]["engine"] == "chatterbox-nano"
-    assert voices["mubashir-ur"]["engine"] == "tbd-urdu-spike"
+    assert voices["mubashir-ur"]["engine"] == "omnivoice-not-installed"

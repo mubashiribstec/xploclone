@@ -15,7 +15,8 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 - FastAPI service (`api/`) — `GET /health`, `GET /metrics`,
   `GET /v1/voices`, `POST /v1/tts` (24 kHz WAV / PCM16, streaming).
   Chatterbox Turbo 350M (MIT) for English, lazy-loaded so the API starts
-  and tests without a GPU. PerTh watermark preserved on every output.
+  and tests without a GPU. Every output carries a PerTh watermark, labelled
+  per engine in `X-Watermark` (see "Watermark" below).
 - Next.js 16.4.3 web UI (`web/`) — single-owner admin UI behind a login
   (see below): Generate, Voices, API keys, and Health pages. The browser
   never talks to the GPU server; the API key never ships to the browser
@@ -23,10 +24,13 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 - Recording scripts (`docs/recording-scripts/`), consent template
   (`docs/CONSENT.md`), cost sheet (`docs/COST-SHEET.md`), benchmark
   template (`docs/BENCHMARK.md`), Urdu spike template (`docs/URDU-SPIKE.md`).
-- CPU-only CI: lint, format check, type-check, unit tests, secret scan,
-  Docker build check. **The CI file is committed owner-side after merge**
-  (the GitHub App lacks the `workflows` permission) — see
-  `.github/workflows/ci.yml` header. No CI has run on GitHub yet.
+- CPU-only CI (`.github/workflows/ci.yml`, runs on GitHub): ruff lint +
+  format check, mypy, pytest (incl. the model licence gate), web
+  typecheck + unit tests + build + `npm audit`, shellcheck, Compose
+  config check, gitleaks over the full history, a history check for
+  voice recordings, and a `docker build` of all four Dockerfiles
+  (built, never run — no model is downloaded in CI). Real-engine checks
+  are manual and logged in `docs/BUILD-LOG.md`.
 - MIT `LICENSE` + third-party `NOTICE.md` at the repo root.
 
 ## Human-voice checklist (does it sound like him, not like AI?)
@@ -54,11 +58,25 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 | Item | Phase | Gate / blocker |
 |---|---|---|
 | Urdu engine (`mubashir-ur`) | experimental | Optional OmniVoice container (`install.sh --urdu`, `docs/URDU-ENGINE.md`). Without it — or while it loads, or with no Urdu recording — `mubashir-ur` returns **503 `engine_unavailable`**, never a silent fallback. The blind test (`docs/BENCHMARK.md`) is still to do. |
-| Live-call WebSocket `/v1/tts/stream`, 8 kHz μ-law, barge-in | 3 | Gate 3: real phone line with Xplogent, end-to-end turn p95 < 800 ms, GPU-down fallback tested. |
+| Live-call **Gate 3** (WebSocket `/v1/tts/stream` itself IS built: 8 kHz μ-law, English only — `docs/TELEPHONY-PORT-PHASE1.md`) | 3 | Not yet: barge-in, Xplogent integration, a real phone line, end-to-end turn p95 < 800 ms, GPU-down fallback tested. |
 | LoRA fine-tune per voice | 4 | Only if zero-shot fails Gate 1; must beat zero-shot by ≥ 0.5 MOS or revert. |
 | Backup/restore (tested), hardening, handover audit | 5 | Audit of the built project; all critical issues fixed or recorded. |
 | MP3 output | — | Not in v1. WAV / PCM16 only. Add behind a flag + test if needed. |
 | GPU inference | 1 | **Not tested in this environment (no GPU here).** Needs owner/GPU verification — see `docs/BUILD-LOG.md`. Latency figures in PLAN-v2 are targets, not measurements. |
+
+## What is verified, and what is not (audit P2-16, 2026-12-03)
+
+| Item | Status |
+|---|---|
+| CPU API image, web image | Built and run in the build sandbox (real Chatterbox Nano); built in CI (`docker` job) |
+| GPU API image (`Dockerfile.api`) | Image **builds** in CI. GPU inference **NOT tested** (no GPU here) |
+| Urdu image (`Dockerfile.urdu`) | Built and run in the sandbox with the real OmniVoice model; built in CI |
+| `install.sh` on Linux | Run end to end in a CPU-only container with Docker already present |
+| `install.sh` installing Docker itself | **NOT tested** — the pinned script's checksum is verified, the install step was never run here |
+| `install.ps1` (Windows) | Parsed and run with `-DryRun` in PowerShell 7 on Linux with a stub `docker`. **NOT run on Windows** |
+| Live call | WebSocket `/v1/tts/stream` run in the sandbox with real Nano. **No real phone line, no Xplogent, no GPU latency** |
+| Watermark | Measured for Nano and Urdu (see Safety rules). Turbo **unverified** |
+| Voice quality | The blind test (Gate 1) has **NOT been run** — needs the owner's recordings and listeners (`docs/BENCHMARK-500M-BLIND-TEST.md`) |
 
 ## Quick start — one click
 
@@ -71,8 +89,8 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 
 Then open **http://localhost:3000/login**. The installer prints the
 web password **once** — save it. Full instructions:
-`docs/INSTALL.md`. Windows: `.\install.ps1` (untested on Windows —
-see `docs/INSTALL.md`). Preflight without installing:
+`docs/INSTALL.md`. Windows: `.\install.ps1` (same options as
+`install.sh`; not yet run on Windows itself — see `docs/INSTALL.md`). Preflight without installing:
 `python3 scripts/doctor.py`.
 
 Without reference recordings the English voices report `unavailable` and
@@ -165,14 +183,15 @@ curl -X POST localhost:8000/v1/tts \
 ```
 
 Limits: max 5,000 chars/request, 60 req/min per key, 1 concurrent
-synthesis (FIFO queue max 10, 30 s timeout → 503 `engine_busy`).
+synthesis per language (English and Urdu have separate slots;
+FIFO queue max 10 per engine slot; a request waits up to 30 s on GPU, 15 min on CPU (`XPLOCLONE_REQUEST_TIMEOUT_S`) → 503 `engine_busy`).
 
 ## Repo layout
 
 ```
 api/            FastAPI app (config, voices, auth, rate limit, normalise,
                 chunking, engine adapter, audio, metrics, logging, cache)
-web/            Next.js 16.4.3 admin UI (Generate, Voices, API keys, Health;
+web/            Next.js 16.4.6 admin UI (Generate, Voices, API keys, Health;
                 login-gated, see web/lib/web-auth.ts)
 tests/          Unit tests (no GPU)
 scripts/
@@ -195,15 +214,23 @@ PLAN-v1.md  PLAN-v2.md  AUDIT-v1.md   (plan history — v2 is authoritative)
 
 ## Safety rules (non-negotiable)
 
-- Only Mubashir's voice. No voice-upload endpoint, no other voices.
+- Only Mubashir's voice, no other voices. Recordings are uploaded only for
+  the three fixed voice ids (`PUT /v1/voices/{voice_id}/reference`, API
+  key required; the web Voices page uses it) — there is no way to add a
+  new voice or clone anyone else through the API.
 - Recordings / embeddings are sensitive personal data: encrypted at rest,
-  never in this (public) repo, never in logs. Outputs are streamed, not
-  stored, by default — there is no stored output to delete. If a
-  `store_output` option is ever added (Phase 5), stored outputs will be
-  deleted after 7 days.
-- PerTh watermark is preserved on every Chatterbox output. Never strip it.
-  The watermark is reported as `perth-unverified` until the watermark-
-  survival test passes on a real GPU output (see docs/BUILD-LOG.md).
+  never in this (public) repo, never in logs. New generations ARE stored
+  in the server-side Library (Docker volume, 1 GB cap, oldest first);
+  delete any of them on the Library page, or turn it off with
+  `XPLOCLONE_LIBRARY_MAX_MB=0`.
+- **Watermark (measured 2026-12-03, `scripts/benchmark/watermark_survival.py`):**
+  English is marked by Chatterbox itself; Urdu (OmniVoice has no marking)
+  is marked by the API with the same PerTh library after synthesis. On the
+  CPU path (Chatterbox Nano, OmniVoice) PerTh scored 1.0 as-is and after
+  16 kHz resampling, 8 kHz μ-law and MP3 128k/64k round trips; the
+  unwatermarked reference scored 0.0. So `X-Watermark` says
+  `perth-preserved` for Nano and Urdu, `perth-unverified` for Turbo (GPU
+  not measured), and `none` if the marker is unavailable. Never strip it.
 - Synthetic audio must be marked/disclosed per EU AI Act Art. 50
   (in force 2 Aug 2026; new systems have no grace period). Xplogent calls
   keep the AI + recording disclosure in the greeting.

@@ -2,6 +2,55 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Audit fix-and-improve round (2026-12-03, Claude Code, branch `claude/new-session-3q4bjv`, NOT merged)
+
+Input: `CLAUDE-XPLOCLONE-FIX-AND-IMPROVE-PROMPT-2026-12-03.md` + voice-cloning
+skill v3.0.0. Each finding was checked against the code at `main` (`25ad0ff`)
+first. Real models were used for every audio claim (Chatterbox Nano and
+OmniVoice on CPU, synthetic flite voices — never the owner's voice, never the
+AUD-20261023 files).
+
+| Finding | Result | Commit |
+|---|---|---|
+| P0-1 Urdu unwatermarked, mislabelled | Confirmed. Urdu marked with PerTh after synthesis; per-engine labels; PerTh survival measured on real Nano + OmniVoice output: 1.0 after 16 kHz, 8 kHz μ-law, MP3 128k/64k; 0.0 on an unmarked control. Turbo stays `perth-unverified` | `c4d8691` |
+| P0-2 AGPL code in MIT repo | Confirmed (premise false: the repo is public). NOTICE now lists VoiceStudio + OmniVoice; options a/b/c/d for the owner. **Owner decision** | `e992ab2` |
+| P1-1 Gate never run | Confirmed. Made runnable: clip generator, blind-sheet builder, scorer, accent arm; checklist. Not run (needs owner + listeners) | `ab6f1f7` |
+| P1-2 Nano unpinned when env empty | Confirmed; empty = pinned; CI test | `bc90675` |
+| P1-3 Windows installer | Confirmed; full port of install.sh; tested in PowerShell 7 on Linux only | `faa67bb` |
+| P1-4 Static web session | Confirmed; random per-login sessions in a server-side store, logout revokes | `e431784` |
+| P1-5 CI claims | Confirmed; gitleaks, docker builds, npm audit added. The first docker run found `Dockerfile.api` had never built — fixed | `1854098`, `ef06395` |
+| P1-6 No fallback engine | Confirmed; Qwen3-TTS 1.7B spike run on CPU (`docs/QWEN3-TTS-SPIKE-2026-12-03.md`). **Owner decision** | `bc76c05` |
+| P1-7 Urdu blocks English | Confirmed; separate slots | `da1fe7f` |
+| P1-8 Truncated 200 stream | Confirmed; chunked stream aborted (no final chunk) on failure, contract in API.md; real-uvicorn test | `784053f` |
+| P1-9 Transcript in history | Confirmed (`df599a63`). History hygiene check in CI; purge **owner decision** | `1854098` |
+| P2 (18 items) | See below | `7125ad1`, `49296b1`, `58d3605`, `8e355ab`, `01998b9`, this commit |
+| Improvements 1–5 | Accent arm (`ab6f1f7`); acoustic_profile octave-error fix, script gaps, Urdu glosses, E4 options (`163e4ac`) | |
+
+P2 notes: engine labels, release guard, bounded limiter, CPU wait default
+in config (not only Compose), Urdu shared token, uv by digest, Docker
+install script pinned + SHA-256, licence code-pin test, stale docs, known
+limits section (AUD guard by name only, upload caps, per-IP limit behind the
+web proxy — documented, not changed), README verification table, Urdu
+measurement script (`scripts/benchmark/urdu_measure.py`).
+
+Bugs found while testing (not in the audit):
+- Web uploads over 10 MB were silently truncated (a 160 s WAV stored as
+  108.9 s): `next.config.ts` was missing from the web runtime image, so the
+  proxy's 10 MB default applied. Fixed (`49296b1`); owners must rebuild.
+- `generate_clips.py` read response headers case-sensitively: the cache
+  guard and watermark label were silently empty. Fixed.
+- `acoustic_profile.py` autocorr fallback: octave errors (F0 SD 6.98 st vs
+  pyin 1.35 on the same file). Fixed (`163e4ac`).
+- Both English recording scripts had "herb" reversed (US keeps the h / GB
+  drops it). Fixed.
+
+Re-measured this round (4-core sandbox, synthetic voices): Urdu 1.5 s in
+41.5 s and 3.4 s in 45.1 s (14 s reference, 16 steps), similarity 0.62 /
+0.76, peak RSS 5.5 GB. Qwen3-TTS 1.7B: RTF 5.9 / 6.6, 10.2 GB RAM.
+
+Still unverified: GPU inference and Turbo watermark, Windows installer on
+Windows, Docker auto-install, real phone line, the blind test itself.
+
 ## Recordings, library, takes (2026-12-02, Claude Code)
 
 Owner request: keep generated audio; let the audio improve; improve the
@@ -116,7 +165,7 @@ All 7 Majors fixed, all 18 Minors fixed except where noted. Head before fixes:
 | M2 sync synthesis blocks loop | `POST /v1/tts` now runs `REGISTRY.synthesize` via `asyncio.to_thread`. New test `test_health_responsive_during_synthesis`: /health answers in < 0.5 s while a 0.8 s synthesis runs. |
 | M3 revision pin not enforced | `EngineRegistry.load_english` now downloads via `snapshot_download(repo_id, revision=…)` and loads with `from_local`; a snapshot whose commit ≠ pinned revision fails loudly. `resolved_revision` is exposed in `/health` and the Health page. `huggingface-hub==1.33.0` added as a direct dependency (lock re-resolved, still 147 packages). Tests assert the revision is passed through and mismatches are rejected. |
 | M4 no LICENSE | MIT `LICENSE` (Copyright (c) 2026 Mubashir Ali) + `NOTICE.md` (Chatterbox Turbo MIT, resemble-perth, transformers/diffusers Apache-2.0, etc.) added at the repo root. |
-| M5 no CI ran | `.github/workflows/ci.yml` fixed locally (see below) but **still NOT pushed** — the App lacks the `workflows` permission (403, known). It must be committed owner-side from a real git checkout after merge. Do not claim CI is green on GitHub. |
+| M5 no CI ran | `.github/workflows/ci.yml` fixed locally (see below) but **still NOT pushed** — the App lacks the `workflows` permission (403, known). It must be committed owner-side from a real git checkout after merge. Do not claim CI is green on GitHub. **Correction 2026-12-03:** `ci.yml` has since reached GitHub and runs on `main` and `claude/**` pushes; this round's branch is checked there (see the 2026-12-03 entry). |
 | M6 web UI incomplete | Voices, API-keys (env-managed, values never shown), and Health pages added under `(admin)`; Generate + History already existed. |
 | M7 known dev key | Removed `dev-only-key-change-me` + its SHA-256 hash from `.env.example` (all secrets now start empty, with generation commands), removed `COPY .env.example` from `Dockerfile.api`, CI now generates a fresh random key/hash at run time. Grep-verified: no trace of the old key/hash remains in the repo (excluding lockfiles). |
 | m1 422 vs 400 | Over-long text is now a 400 `text_too_long` (length checked in the endpoint, not by Pydantic `max_length`). Test updated. |
@@ -133,7 +182,7 @@ All 7 Majors fixed, all 18 Minors fixed except where noted. Head before fixes:
 | m12 root in Docker | `appuser` (uid 10001) in `Dockerfile.api`; `node` user in `Dockerfile.web` runner stage. |
 | m13 compose .env | `.env` is now optional (`required: false`) for the API; the web service gets only the variables it needs via `environment:`, no `env_file`. |
 | m14 dead `next lint` | Removed the dead script; added `npm run typecheck` (`tsc --noEmit`), run in CI. A full ESLint flat config is deferred (recorded here, not silently dropped). |
-| m15 CI gaps | CI (local file) now has `ruff format --check`, web `typecheck`, a secret scan for the old dev key, Docker layer caching (`docker/build-push-action`, `cache-from/to: type=gha`), and `npm audit --audit-level=high` for the web. |
+| m15 CI gaps | CI (local file) now has `ruff format --check`, web `typecheck`, a secret scan for the old dev key, Docker layer caching (`docker/build-push-action`, `cache-from/to: type=gha`), and `npm audit --audit-level=high` for the web. **Correction 2026-12-03:** this overstated it. The `ci.yml` on `main` had NO Docker build or layer cache, NO `npm audit` (it ran `npm ci --no-audit`) and NO secret scan — only `docker compose config` checks. Added on 2026-12-03: a docker build job (all four Dockerfiles, no layer cache), `npm audit --audit-level=moderate`, and a gitleaks history scan. The first docker run found `Dockerfile.api` had never built. |
 | m16 7-day retention claim | README + CONSENT reworded: outputs are streamed, not stored, by default — there is no stored output to delete. |
 | m17 CORS / TrustedHost | `TrustedHostMiddleware` added (allowed hosts from `XPLOCLONE_ALLOWED_HOSTS`, default localhost/127.0.0.1/api/web; `testserver` added by tests). Documented: same-origin via Next.js proxy only, no CORS. |
 | m18 percentile | `_percentile` now uses linear interpolation. Tests added. |

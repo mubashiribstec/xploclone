@@ -1,11 +1,13 @@
-# XploClone CI (audit item M5). CPU only: no GPU, no model downloads —
-# tests use fake engines. The real-engine checks are documented in
-# docs/BUILD-LOG.md and docs/URDU-ENGINE.md.
+# XploClone CI (audit items M5, P1-5, P1-9). CPU only: no GPU, no model
+# downloads — tests use fake engines; the docker job builds every image but
+# runs none. The real-engine checks are documented in docs/BUILD-LOG.md and
+# docs/URDU-ENGINE.md.
 name: ci
 
 on:
   push:
-    branches: [main]
+    # claude/** too, so a review branch proves itself before any PR.
+    branches: [main, "claude/**"]
   pull_request:
 
 permissions:
@@ -41,18 +43,64 @@ jobs:
         with:
           node-version: "26"
       - run: npm ci --no-audit --no-fund
+      - name: npm audit (fails on any known advisory, moderate and up)
+        run: npm audit --audit-level=moderate
       - run: npx tsc --noEmit
+      - name: Unit tests (web session store)
+        run: npm test
       - run: npm run build
 
   installer:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: shellcheck install.sh
-        run: shellcheck install.sh
+      - name: shellcheck install.sh and CI scripts
+        run: shellcheck install.sh scripts/ci/*.sh
       - name: install.sh must stay executable
         run: test -x install.sh
+      - name: install.ps1 parses and dry-runs (PowerShell 7; not Windows itself)
+        run: |
+          pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("install.ps1", [ref]$null, [ref]$e); if ($e) { $e; exit 1 }'
+          pwsh -NoProfile -File install.ps1 -Mode cpu -DryRun
       - name: Compose files are valid (CPU and Urdu profiles)
         run: |
           docker compose -f docker-compose.yml -f docker-compose.cpu.yml config -q
           COMPOSE_PROFILES=urdu docker compose -f docker-compose.yml -f docker-compose.cpu.yml config -q
+
+  secrets:
+    # Audit P1-5 / P1-9: every commit on every ref, not just the tip.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks 8.28.0 (pinned, checksum-verified) over the full history
+        env:
+          GITLEAKS_VERSION: "8.28.0"
+          GITLEAKS_SHA256: a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+        run: |
+          curl -sSfL -o /tmp/gitleaks.tgz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  /tmp/gitleaks.tgz" | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          # Reviewed, non-secret findings are listed one by one in .gitleaksignore.
+          /tmp/gitleaks git --no-banner --redact --log-opts="--all" .
+      - name: No voice recordings / reference files anywhere in history
+        run: scripts/ci/history_hygiene.sh
+
+  docker:
+    # Audit P1-5: prove every image builds. Nothing is pushed or run.
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        dockerfile: [Dockerfile.cpu, Dockerfile.web, Dockerfile.urdu, Dockerfile.api]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space (CUDA / torch layers are several GB)
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af
+          df -h /
+      - name: docker build ${{ matrix.dockerfile }}
+        run: docker build -f "${{ matrix.dockerfile }}" -t "ci-${{ strategy.job-index }}" .

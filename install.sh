@@ -22,7 +22,7 @@
 # What it does:
 #   1. Preflight: CPU cores, RAM, disk, AVX2, GPU — warns, never guesses.
 #   2. Installs Docker Engine + the Compose plugin if missing (Linux, with
-#      your OK; uses Docker's official script, get.docker.com).
+#      your OK; uses Docker's official install script, pinned + checksummed).
 #   3. Creates .env (if missing) with REAL random secrets — API key + hash,
 #      web password hash + session secret. The web password is printed ONCE
 #      to the terminal; save it. It is never written to disk in plaintext.
@@ -57,6 +57,9 @@ MIN_COMPOSE="2.24.0"
 # code (api/config.py). An EMPTY value here would mean "unpinned".
 NANO_REVISION="71ccd1d0081b430592cea481f4307e764e07bc64"
 TURBO_REVISION="749d1c1a46eb10492095d68fbcf55691ccf137cd"
+# docker/docker-install commit + SHA-256 of its install.sh (see install_docker).
+DOCKER_INSTALL_COMMIT="8ad27bd3ac871feabe62f1d926c4067800c1732f"
+DOCKER_INSTALL_SHA256="77f623a9f23857ebc45a50e37696fc406e3a60bda4ef17399444f792ecf8895d"
 
 log() { printf '[xploclone] %s\n' "$*"; }
 warn() { printf '[xploclone] WARNING: %s\n' "$*" >&2; }
@@ -258,10 +261,21 @@ install_docker() {
   if [ "$(id -u)" -ne 0 ] && [ -z "$SUDO" ]; then
     die "Docker is missing and sudo is not available. Install Docker as root (https://docs.docker.com/engine/install/), then re-run."
   fi
-  local script
+  local script got
   script="$(mktemp)"
-  log "Downloading Docker's official install script (https://get.docker.com)..."
-  curl -fsSL https://get.docker.com -o "$script" || die "Could not download https://get.docker.com (check the VM's internet access / proxy)."
+  # Docker's official install script (the one get.docker.com serves), PINNED
+  # to a commit of docker/docker-install and checked against its SHA-256
+  # (audit P2, 2026-12-03): get.docker.com changes without notice and was
+  # run unverified as root. Pinned 2026-12-03; supports Debian 13 (trixie).
+  log "Downloading Docker's official install script (docker-install @ ${DOCKER_INSTALL_COMMIT:0:7})..."
+  curl -fsSL "https://raw.githubusercontent.com/docker/docker-install/$DOCKER_INSTALL_COMMIT/install.sh" -o "$script" \
+    || die "Could not download Docker's install script (check the VM's internet access / proxy)."
+  if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$script" | cut -d' ' -f1)"
+  else got="$(shasum -a 256 "$script" | cut -d' ' -f1)"; fi
+  if [ "$got" != "$DOCKER_INSTALL_SHA256" ]; then
+    rm -f "$script"
+    die "Docker's install script did not match its pinned checksum — not running it. Install Docker manually: https://docs.docker.com/engine/install/"
+  fi
   log "Installing Docker Engine + Compose plugin (this takes a few minutes)..."
   $SUDO sh "$script" || die "Docker install failed. See the output above, or install manually: https://docs.docker.com/engine/install/"
   rm -f "$script"
@@ -392,6 +406,12 @@ if [ "$URDU" -eq 1 ]; then
   set_env_key COMPOSE_PROFILES urdu
   set_env_key XPLOCLONE_URDU_URL http://urdu:8001
   set_env_key XPLOCLONE_URDU_THREADS "$CPU_CORES"
+  # Shared secret API <-> Urdu container (audit P2); kept if already set.
+  # Appended with the printf builtin, never via sed on a command line.
+  if ! grep -q '^XPLOCLONE_URDU_TOKEN=..' .env; then
+    sed -i '/^XPLOCLONE_URDU_TOKEN=/d' .env
+    printf 'XPLOCLONE_URDU_TOKEN=%s\n' "$(hex_secret 32)" >> .env
+  fi
 elif [ -f .env ] && grep -q '^COMPOSE_PROFILES=.*urdu' .env; then
   set_env_key COMPOSE_PROFILES ""
   set_env_key XPLOCLONE_URDU_URL ""

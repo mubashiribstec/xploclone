@@ -6,7 +6,8 @@
 # never live calls; Nano's vendor claim is 3x real-time on 8 CPU
 # cores — unmeasured here, measure on your hardware.
 # Used by docker-compose.cpu.yml only. The GPU image is Dockerfile.api.
-# Docker build NOT tested in this environment (no Docker here).
+# Built and run in the build sandbox (Docker, 4 CPU cores) and built in CI
+# (ci.yml docker job) — 2026-12-03.
 FROM python:3.14.10-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -21,7 +22,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && mkdir -p /app/.cache/huggingface /app/api/reference /app/data/library \
     && chown -R appuser:appuser /app/.cache /app/api/reference /app/data
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /uvx /bin/
+# uv 0.13.6 pinned by digest: a tag can be re-pointed, a digest cannot
+# (audit P2, 2026-12-03; digest read with `docker buildx imagetools inspect`).
+COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 /uv /uvx /bin/
 
 WORKDIR /app
 # CPU torch: install the CPU wheels first, then the rest of the lock

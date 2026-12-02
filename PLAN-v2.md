@@ -170,6 +170,13 @@ WAV, 48 kHz, 16-bit, mono. Same mic, same room, same gain. Quiet, no echo. No cl
 ### 5.2 Amount — with a caveat
 Zero-shot needs only 5–10 s, but 20 min per variant is kept for reference choice, phoneme coverage, and a fine-tune pool. **Caveat (from audit):** the amount needed for a high-quality LoRA fine-tune is unverified — it may need 30–60 min per voice. If Gate 1 / Gate 2 fails on zero-shot and fine-tuning is tried, the owner may be asked to record more. Do not promise that 20 min is enough for fine-tuning.
 
+### 5.2b Cross-language accent (E4, added 2026-12-03) — owner decision pending
+
+Per target language the owner chooses Option A (his own accent carries
+over; needs a recording in that language) or Option B (native-sounding,
+which is not a clone of him). Options and the current silent default:
+`docs/URDU-SPIKE.md` §6. Not decided; the code is unchanged.
+
 ### 5.3 Script content (revised — accent test set added)
 Each variant's script must cover the v1 list (statements, questions, numbers, names, postcodes, recruitment phrases, product phrases, Urdu formal/informal) **plus**:
 - **Accent minimal set (EN-US and EN-GB, same words, both variants):** "car, park, bath, dance, schedule, tomato, herb, water, better, about, laugh, grass, clerk, vase, leisure". This makes US vs GB measurable, not just "sounds British".

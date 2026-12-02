@@ -67,8 +67,9 @@ This is correct if there is no reference clip: place
 (48 kHz, 16-bit, mono) — or let `bash install.sh --voice FILE`
 convert any recording for you. No restart is needed.
 Check with `python3 scripts/doctor.py` — it lists which clips
-are present. Urdu always returns 503 until the gated spike
-passes (`docs/URDU-SPIKE.md`) — never a silent fallback.
+are present. Urdu returns 503 until the optional Urdu engine is
+installed and loaded (`install.sh --urdu`, `docs/URDU-ENGINE.md`) and an
+Urdu recording with its transcript is uploaded — never a silent fallback.
 
 **Engine fails to load ("Chatterbox Turbo failed to load")**
 Check the server logs for the real error (clients get only the

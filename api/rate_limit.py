@@ -4,8 +4,9 @@
   Sliding window, in-memory. Exceeding it returns 429 with Retry-After.
 - Synthesis queue: max 1 concurrent synthesis on a single GPU in v1.
   Extra requests wait FIFO up to ``queue_max`` (default 10); beyond that,
-  or after ``request_timeout_s`` (default 30 s) waiting, the request gets
-  503 ``engine_busy`` with a Retry-After header. Never silent degradation.
+  or after ``request_timeout_s`` waiting (30 s on GPU; 900 s on CPU, where
+  one job can run for minutes), the request gets 503 ``engine_busy`` with a
+  Retry-After header. Never silent degradation.
 """
 
 from __future__ import annotations
@@ -20,14 +21,29 @@ from .config import SETTINGS
 class RateLimiter:
     """Sliding-window rate limiter, keyed by API-key hash."""
 
+    #: Bound on tracked keys (audit P2): one entry per API key / client IP;
+    #: idle keys are swept, so memory cannot grow without limit.
+    MAX_KEYS = 10_000
+
     def __init__(self, per_min: int = 60, window_s: float = 60.0) -> None:
         self.per_min = per_min
         self.window_s = window_s
         self._hits: dict[str, deque[float]] = defaultdict(deque)
 
+    def _sweep(self, now: float) -> None:
+        idle = [k for k, h in self._hits.items() if not h or h[-1] <= now - self.window_s]
+        for k in idle:
+            del self._hits[k]
+        if len(self._hits) >= self.MAX_KEYS:  # still full: drop the least recently seen
+            oldest = sorted(self._hits, key=lambda k: self._hits[k][-1])
+            for k in oldest[: len(self._hits) - self.MAX_KEYS + 1]:
+                del self._hits[k]
+
     def allow(self, key: str) -> tuple[bool, int]:
         """Return (allowed, retry_after_seconds)."""
         now = time.monotonic()
+        if key not in self._hits and len(self._hits) >= self.MAX_KEYS:
+            self._sweep(now)
         hits = self._hits[key]
         while hits and hits[0] <= now - self.window_s:
             hits.popleft()
@@ -70,6 +86,10 @@ class SynthesisQueue:
         return True
 
     def release(self) -> None:
+        # Guard (audit P2): releasing a slot that is not held would raise the
+        # semaphore above 1 and silently allow two syntheses at once.
+        if self._holder is None:
+            return
         self._holder = None
         self._sem.release()
 
@@ -104,6 +124,15 @@ class SynthesisQueue:
 #: synthesise at the same time and break the invariant; two rate
 #: limiters would give one key 60 req/min on each surface.
 RATE_LIMITER = RateLimiter(per_min=SETTINGS.rate_limit_per_min)
+#: The ENGLISH slot (Chatterbox). Name kept for compatibility.
 SYNTHESIS_QUEUE = SynthesisQueue(
+    max_waiters=SETTINGS.queue_max, timeout_s=float(SETTINGS.request_timeout_s)
+)
+#: The URDU slot (audit P1-7, 2026-12-03). Urdu runs in its own container
+#: (OmniVoice), so it gets its own slot: one long Urdu job (RTF ~10 on CPU)
+#: used to hold the only slot and make English requests fail with
+#: engine_busy. On a CPU host both engines still share the cores — they run
+#: side by side more slowly instead of one failing.
+URDU_QUEUE = SynthesisQueue(
     max_waiters=SETTINGS.queue_max, timeout_s=float(SETTINGS.request_timeout_s)
 )

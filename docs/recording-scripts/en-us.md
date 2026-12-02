@@ -12,7 +12,10 @@ Record the actual duration in the manifest; do not guess it.
 
 **Accent:** speak in a deliberate **American accent** throughout:
 rhotic /r/ (car, park, better), "schedule" as SKED-jule,
-"tomato" as toh-MAY-toh, "herb" with the h, "leisure" as LEE-zher.
+"tomato" as toh-MAY-toh, "herb" WITHOUT the h ("erb"), "leisure" as LEE-zher.
+(Corrected 2026-12-03: this line said "with the h"; General American drops
+the h in "herb" and British RP keeps it — the voice-cloning skill v3,
+`regional-accents-english.md` §5.1.)
 
 ## 0. Voice-quality baseline (sustained vowels — record FIRST, before §A)
 
@@ -212,3 +215,26 @@ intensity per take in the manifest where the item asks for it.
       got the job — congratulations, I'm delighted for you."
       Targets: mean F0 much higher, widest F0 range/SD, faster rate,
       higher intensity, few/short pauses.
+
+## K. Regional diagnostic set — US vs GB, extended (record after §J)
+
+§F is the accent test and is NOT changed. This block adds the other
+words that separate the US accent from the British one, so the reference audio covers
+every lexical set the clone has to get right (voice-cloning skill v3,
+`regional-accents-english.md` §5.2, "US vs GB"). Read each sentence
+naturally in the **American accent**, two takes. About 1 minute, extra to
+the 20-minute target. Only use these sounds if they are how YOU speak
+American — never put on features you do not have (accent costume).
+
+68. I saw the cot, and then I caught the bus. Don called, and Dawn answered.
+    (low-back vowels: in much of the US cot/caught and Don/Dawn sound alike — say them the way YOU do)
+69. My father was not bothered by the lot behind the palm tree.
+    (father–bother: General American gives father and bother the same vowel)
+70. The new student found the tune on duty day.
+    (no yod: noo, toon, DOO-ty, STOO-dent)
+71. The city sells butter, and the metal medal was on the table.
+    (flap t: CI-dy, BUH-der; metal and medal sound almost the same)
+72. The bird in the nurse's office hurt its wing on the third day.
+    (r-coloured NURSE vowel: bird, nurse, hurt, third with a clear r)
+73. I thought the dog wanted coffee, but the law said no.
+    (THOUGHT/LOT: dog, coffee, law — your American vowel, not British 'aw')

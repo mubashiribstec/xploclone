@@ -12,7 +12,9 @@ cards and the upstream LICENSE files.
 | `ResembleAI/chatterbox-nano` @ `71ccd1d` | English voices, CPU | MIT | MIT | Yes |
 | `k2-fsa/OmniVoice` @ `3fc979d` | Urdu voice (optional `--urdu`) | Apache-2.0 | **CC-BY-NC-4.0**; audio tokenizer: Boson Higgs Audio 2 Community License | **No** |
 
-Libraries pulled from GitHub at pinned commits: `resemble-ai/chatterbox`
+Libraries pulled from GitHub at pinned commits (LICENSE re-read at these
+commits 2026-12-03; Turbo and Nano model cards re-read at their pinned
+revisions the same day: `license: mit`): `resemble-ai/chatterbox`
 (`5de7a54`, MIT) and `resemble-ai/Perth` (`ff1c8ac`, MIT, the PerTh
 watermark).
 

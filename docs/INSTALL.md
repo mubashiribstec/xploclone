@@ -71,13 +71,21 @@ had never completed a run — see `docs/BUILD-LOG.md` (2026-12-02).
 
 Windows (PowerShell 5.1+, Docker Desktop with WSL 2):
 ```powershell
-.\install.ps1            # auto-detect
-.\install.ps1 -Mode cpu
+.\install.ps1                         # auto-detect GPU / CPU
+.\install.ps1 -Mode cpu -Lan          # CPU, web UI reachable from other PCs
+.\install.ps1 -Urdu                   # + Urdu engine (non-commercial weights)
+.\install.ps1 -Voice C:\rec\me-us.wav  # add a recording of YOUR voice (-VoiceGb for GB)
+.\install.ps1 -ResetPassword          # print a new web password
+.\install.ps1 -CheckOnly              # or -DryRun: change nothing
 ```
-Or double-click `install.bat`. **Windows installer is NOT tested**
-(no Windows host in this environment) — the Linux `install.sh` is
-the tested path. If it fails, use the manual install below and report
-the exact error.
+Or double-click `install.bat`. Since 2026-12-03 (audit P1-3) it does
+what `install.sh` does: same `.env` keys and pinned model revisions,
+`.env` restricted to your user (icacls), waits for the model download,
+uploads `-Voice` files through the API, runs a self-test. Docker
+Desktop must already be installed and running. **Tested in PowerShell 7
+on Linux against a running API (stub `docker`); not yet run on Windows
+or Windows PowerShell 5.1.** If it fails there, use the manual install
+below and report the exact error.
 
 What the installer does: preflight (cores, RAM, disk, AVX2, GPU),
 installs Docker + Compose if missing (Linux, asks first), creates `.env`
@@ -130,8 +138,10 @@ clearest 15 seconds across all of them are used automatically, because the
 voice engine only reads 15 s. So several short, clean recordings beat one
 long one. No restart is needed. What to say: `docs/recording-scripts/`. (The
 full 20-minute set is for the future fine-tuning step, not needed now.)
-Urdu: **do not** place `mubashir-ur.wav` — the Urdu engine is gated
-(`docs/URDU-SPIKE.md`); the API returns 503 for Urdu until it passes.
+Urdu is experimental and optional: install it with `bash install.sh --urdu`
+(`docs/URDU-ENGINE.md`), then upload a short Urdu recording **with its exact
+transcript** on the Voices page. Without the engine, while it loads, or
+without an Urdu recording, Urdu returns 503 `engine_unavailable`.
 
 ## Updating
 
@@ -153,5 +163,5 @@ docker compose down -v --rmi all  # also remove images (models re-download on ne
 
 See `docs/TROUBLESHOOTING.md`. The common cases: Docker missing,
 GPU not found in Docker, voices "unavailable" (no clips), 401
-(wrong/missing key), 503 `engine_unavailable` (Urdu / no engine),
+(wrong/missing key), 503 `engine_unavailable` (no recording / Urdu not installed),
 slow CPU (expected — Nano on a 2-core VM is slower than real-time).

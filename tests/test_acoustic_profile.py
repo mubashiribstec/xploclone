@@ -237,3 +237,29 @@ def test_cli_single_wav_exits_0(tmp_path, capsys) -> None:
     path = _tone_wav(tmp_path, "tone.wav", _tone())
     assert ap.main(["--wav", str(path), "--f0-method", "autocorr"]) == 0
     assert "mean_hz" in capsys.readouterr().out
+
+
+def test_autocorr_low_voice_with_strong_second_harmonic_reads_true_f0() -> None:
+    sr = 24000
+    t = np.arange(int(sr * 2.0)) / sr
+    f0 = 85.0
+    y = 0.3 * np.sin(2 * np.pi * f0 * t) + 0.8 * np.sin(2 * np.pi * 2 * f0 * t)
+    y += 0.4 * np.sin(2 * np.pi * 3 * f0 * t)
+    est, voiced, _ = ap.estimate_f0_autocorr(y.astype(np.float32), sr)
+    vals = est[voiced]
+    assert len(vals) > 100
+    assert abs(float(np.median(vals)) - f0) < 2.0
+
+
+def test_octave_jumps_fold_back_to_the_median() -> None:
+    # Regression (2026-12-03): on a flat ~85 Hz synthetic voice the fallback
+    # tracker reported F0 SD 7.0 st / range 25 st (pyin: 1.35 / 3.5) because
+    # single frames locked onto half or double the period.
+    f0 = np.array([85.0, 86.0, 170.0, 84.0, 42.5, 85.5, np.nan, 172.0, 85.0])
+    voiced = ~np.isnan(f0)
+    fixed = ap._fix_octave_jumps(f0, voiced)
+    assert np.all(np.abs(fixed[voiced] - 85.0) < 2.0)
+    assert np.isnan(fixed[6])
+    # Real movement inside +-0.8 octave is left alone.
+    gentle = np.array([85.0, 100.0, 120.0, 90.0])
+    assert np.array_equal(ap._fix_octave_jumps(gentle, np.ones(4, bool)), gentle)

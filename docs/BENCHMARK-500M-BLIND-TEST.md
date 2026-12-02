@@ -1,8 +1,10 @@
 # XploClone — Full Chatterbox 500M vs Turbo blind test (PREPARATION ONLY)
 
-Status: **PREPARATION — DO NOT RUN.** This document sets up the test.
-No audio has been generated for it, no model has been run, no listener
-has scored anything. Do not run any part of it on this 2-core CPU VM —
+Status: **PREPARATION — tooling ready (2026-12-03, audit P1-1); not run.**
+No test audio has been generated, no listener has scored anything. The
+harness below was smoke-tested on the CPU sandbox with a SYNTHETIC test
+voice (2 clips through the real API path) — that proves the tooling,
+not any quality result. Do not run any part of it on this 2-core CPU VM —
 see GPU requirement below.
 
 ## Why this test exists
@@ -64,6 +66,75 @@ spike; Gate 2 covers it separately).
 - Reference file hash recorded in the results table; the clean
   original recording only — never a codec-reconstructed copy — is
   the SIM reference.
+
+## How to run it (commands)
+
+All scripts are in `scripts/benchmark/`. Script set:
+`benchmark-scripts.json` — 10 held-out scripts (none appear in the
+recording scripts, so no clone is scored on words its reference
+contains; **draft — owner approves or replaces it**) + the 15-word
+accent minimal set in a carrier sentence.
+
+```bash
+# A — the shipped engine, through the running API (fresh API = empty cache).
+#     Key from the environment only; never on the command line.
+export XPLOCLONE_API_KEY=...            # your key, not stored anywhere
+python scripts/benchmark/generate_clips.py --engine api --version A --out outputs/A
+
+# B — full ChatterboxTTS 500M on the GPU host, pinned revision, once per variant
+python scripts/benchmark/generate_clips.py --engine 500m --version B \
+    --revision <HF commit of ResembleAI/chatterbox> --device cuda \
+    --reference ref-en-us-clean.wav --variants en-us --out outputs/B
+python scripts/benchmark/generate_clips.py --engine 500m --version B \
+    --revision <same commit> --device cuda \
+    --reference ref-en-gb-clean.wav --variants en-gb --out outputs/B
+
+# C — ElevenLabs v4 Turbo: generate with your own key outside this repo,
+#     same texts, files named <variant>_<id>.wav (en-us_03.wav, en-gb_A-bath.wav)
+
+# Blind set: shuffled clip-NNN.wav, private manifest, listener sheet
+python scripts/benchmark/generate_benchmark.py --source A=outputs/A \
+    --source B=outputs/B --source C=outputs/C --out outputs/blind-test
+# fill outputs/blind-test/listeners.csv (owner / native-us / native-gb / other)
+# each listener fills a copy: outputs/blind-test/score-sheet-<name>.csv
+
+# Score (listener columns): A vs C, B vs C, B vs A
+python scripts/benchmark/score_blind_test.py --dir outputs/blind-test \
+    --target B --comparator C --json outputs/B-vs-C.json
+
+# Objective columns, per clip, clean reference only
+python scripts/benchmark/similarity.py --ref ref-en-us-clean.wav --gen outputs/B/en-us_08.wav
+python scripts/benchmark/acoustic_profile.py --ref ref-same-text.wav --clone outputs/B/en-us_08.wav
+```
+
+`generate_clips.py` records in `run.json`: version, engine, revision
+(500M) or API health (A), preset/prosody, GPU, reference hash, date,
+and per clip the audio hash, generation time, take number and
+watermark label. First take only: an existing clip is never
+overwritten; a re-take needs `--retake "<reason>" --take 2` (a new
+generation — the API cache key includes the take). `--only 01 A-bath`
+is for smoke runs.
+
+## Accent arm (improvement 1, 2026-12-03)
+
+Why separate: a naturalness win says nothing about whether the US
+voice sounds American. The accent arm isolates it.
+
+- **Stimuli:** the 15 minimal-set words, each in the same neutral
+  carrier ("The next word is bath, and I will say it again: bath."),
+  generated for **both** en-us and en-gb with identical text, for
+  every version. Ids `A-<word>`.
+- **Blinding:** the listener sheet shows no source and **no variant**
+  — saying which accent a clip is meant to be would answer the
+  question for the listener. Accent clips (`arm = accent`) only ask
+  the accent question: US / GB / neither / Pakistani.
+- **Scoring:** for each native listener of an accent, the majority
+  answer over the target's clips of that variant. Pass = ≥ 3/4 of
+  those listeners hear the intended accent. Fewer than 2 native
+  listeners → "insufficient listeners", never a pass.
+- **Why "Pakistani" is an answer:** the owner's own accent leaking
+  through is the most likely failure of a cross-accent clone (see
+  E4 in the audit); it must be countable, not hidden in "neither".
 
 ## Blind protocol
 
@@ -142,10 +213,15 @@ GPU or rented GPU) with the pinned revisions above.
       unpinned checkout).
 - [ ] ElevenLabs v4 Turbo availability confirmed on test day
       (check `elevenlabs.io/docs/overview/models`).
-- [ ] `scripts/benchmark/acoustic_profile.py` built (D1 — in
-      progress by a parallel agent) and `scripts/benchmark/
-      similarity.py` verified on the test GPU.
-- [ ] Blind-test harness ready (`scripts/benchmark/
-      generate_benchmark.py` — random IDs, metadata stripped,
-      private mapping, score sheet, first-take rule).
+- [x] `scripts/benchmark/acoustic_profile.py` built — runs on CPU
+      (single file and ref-vs-clone, verified 2026-12-03 on API
+      output). [ ] `similarity.py` verified on the test GPU.
+- [x] Blind-test harness ready (2026-12-03): `generate_clips.py`
+      (A via API, B 500M pinned), `generate_benchmark.py` (any
+      number of versions, random IDs, metadata stripped, private
+      mapping, listener sheet without source/variant),
+      `score_blind_test.py` (wins, accent arm, too-clean, owner vote
+      separate); unit-tested, API path smoke-run.
+- [ ] Owner approves `scripts/benchmark/benchmark-scripts.json`
+      (draft script set) or replaces it.
 - [ ] Listeners confirmed (owner + ≥ 2 natives per accent).

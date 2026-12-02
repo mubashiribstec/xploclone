@@ -6,14 +6,24 @@
 (`backend/services/telephony/audio.py`,
 `backend/api/routers/tts_stream.py`,
 `backend/services/telephony/session.py`), AGPL-3.0-only.
-**Premise:** XploClone is a private, personal, non-commercial learning
-project. Copying VoiceStudio *code* into this private repo for
-learning is the permitted use the owner confirmed; no model weights
-were copied (OmniVoice weights are CC-BY-NC and were never touched).
-Every ported file carries a header stating its VoiceStudio origin and
-licence. Obligations under AGPL-3.0 / CC-BY-NC would trigger only on
-distribution, public network offering, or commercial use — none of
-which this phase does.
+**Premise (as written 2026-11-05):** XploClone is a private, personal,
+non-commercial learning project; obligations under AGPL-3.0 would
+trigger only on distribution, public network offering, or commercial
+use — "none of which this phase does".
+
+> **Correction (audit P0-2, verified 2026-12-03):** the premise does not
+> hold. The GitHub repository is **public** (`private: false`), and
+> publishing the source is distribution. The three ported files are
+> AGPL-3.0-only (VoiceStudio `pyproject.toml`), while `LICENSE` and
+> `NOTICE.md` said "XploClone itself is MIT" — MIT and AGPL-3.0 cannot both
+> cover the same conveyed work. **Decision pending — the owner chooses
+> one:** (a) license the combined work (at least the telephony modules)
+> under AGPL-3.0; (b) replace the three files with a clean-room
+> implementation; (c) make the repository private (the premise above then
+> holds again for private, personal, non-commercial use); or (d) buy
+> VoiceStudio's commercial licence for its code. NOTICE.md now lists
+> VoiceStudio and OmniVoice. This is a licence question, not legal advice;
+> check it properly before any public or commercial use.
 
 ## What was ported
 

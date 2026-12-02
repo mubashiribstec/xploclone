@@ -130,6 +130,51 @@ SYNTHESIS_CANCEL: ContextVar[threading.Event | None] = ContextVar(
 )
 
 
+# ── Watermark labels, per engine (audit P0-1, 2026-12-03) ──────────────────
+# Measured with scripts/benchmark/watermark_survival.py in the CPU API image
+# (resemble-perth @ ff1c8ac): a real Chatterbox Nano output scored PerTh 1.0
+# as-is and after 16 kHz resampling, 8 kHz mu-law (phone line) and MP3
+# 128k/64k round trips; the unwatermarked reference scored 0.0 throughout;
+# OmniVoice (Urdu) output scored 0.0 — it had NO marking. Labels say only
+# what was measured for that engine:
+#   perth-preserved   applied and survival-tested (that engine, that path)
+#   perth-unverified  applied by the engine, survival not yet tested
+#   none              no marking — never present this audio as real speech
+WATERMARK_BY_ENGINE = {"nano": "perth-preserved", "turbo": "perth-unverified"}
+
+
+def _perth_watermarker() -> Any | None:
+    """PerTh embedder (same pinned library Chatterbox uses), or None."""
+    global _PERTH
+    if _PERTH is None:
+        try:
+            import perth
+
+            _PERTH = perth.PerthImplicitWatermarker()
+        except Exception as exc:  # noqa: BLE001 — absent in the test env
+            logger.error(
+                "PerTh unavailable: Urdu output will be labelled watermark=none",
+                extra={"fields": {"error": f"{type(exc).__name__}: {exc}"}},
+            )
+            _PERTH = False
+    return _PERTH or None
+
+
+_PERTH: Any = None
+
+
+def mark_pcm16(pcm16: bytes, sample_rate: int) -> bytes | None:
+    """Apply PerTh to PCM16 audio; None if the embedder is unavailable."""
+    import numpy as np
+
+    wm = _perth_watermarker()
+    if wm is None or not pcm16:
+        return None
+    signal = np.frombuffer(pcm16, dtype="<i2").astype(np.float32) / 32768.0
+    marked = np.asarray(wm.apply_watermark(signal, sample_rate=sample_rate), dtype=np.float32)
+    return (np.clip(np.nan_to_num(marked), -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+
+
 class SynthesisCancelled(Exception):
     """The client went away; the remaining chunks were not synthesised."""
 
@@ -149,8 +194,8 @@ class SynthesisResult:
     pcm16: bytes
     sample_rate: int = SAMPLE_RATE
     latency_ms: float = 0.0
-    # "perth-unverified" until the watermark-survival test passes on a
-    # real GPU output (m8). Never claim "perth-preserved" unmeasured.
+    # Per engine, from EngineRegistry.watermark_label (audit P0-1). Never
+    # claim "perth-preserved" for an engine/path that was not measured.
     watermark: str = "perth-unverified"
     chunks: int = 1
     # Prosody that was requested for this synthesis. exaggeration /
@@ -197,7 +242,9 @@ class EngineRegistry:
     # Urdu: a separate OmniVoice container (api/urdu_client.py). Off when
     # XPLOCLONE_URDU_URL is empty — then mubashir-ur is a 503, never a fallback.
     urdu: UrduEngine = field(
-        default_factory=lambda: UrduEngine(SETTINGS.urdu_url, SETTINGS.urdu_timeout_s)
+        default_factory=lambda: UrduEngine(
+            SETTINGS.urdu_url, SETTINGS.urdu_timeout_s, SETTINGS.urdu_token
+        )
     )
     _loading: bool = False
 
@@ -458,7 +505,25 @@ class EngineRegistry:
         if sample_rate != SAMPLE_RATE:
             # Never mislabel audio: the whole pipeline assumes SAMPLE_RATE.
             raise RuntimeError(f"Urdu engine returned {sample_rate} Hz, expected {SAMPLE_RATE}")
-        return pcm
+        # OmniVoice adds no watermark: mark it here with PerTh (audit P0-1).
+        marked = mark_pcm16(pcm, sample_rate)
+        return marked if marked is not None else pcm
+
+    def engine_label(self, voice_id: str) -> str:
+        """The engine that serves THIS voice (audit P2: the telephony stream
+        reported the English engine for Urdu requests)."""
+        if voice_id == URDU_VOICE_ID:
+            # The web UI reads "omnivoice" as "Urdu engine installed".
+            return "omnivoice" if self.urdu.configured else "omnivoice-not-installed"
+        return f"chatterbox-{self.engine_name}"
+
+    def watermark_label(self, voice_id: str) -> str:
+        """What is true about the marking of THIS voice's output."""
+        if voice_id == URDU_VOICE_ID:
+            # Measured after this change: PerTh-marked OmniVoice output scored
+            # 1.0 as-is and through mu-law 8 kHz and MP3 (docs/BUILD-LOG.md).
+            return "perth-preserved" if _perth_watermarker() is not None else "none"
+        return WATERMARK_BY_ENGINE.get(self.engine_name, "perth-unverified")
 
     def _synthesise_one(
         self, voice_id: str, chunk: str, prosody: ProsodySettings = DEFAULT_PROSODY
@@ -549,7 +614,7 @@ class EngineRegistry:
             pcm16=b"".join(pcm_parts),
             sample_rate=SAMPLE_RATE,
             latency_ms=latency_ms,
-            watermark="perth-unverified",
+            watermark=self.watermark_label(voice_id),
             chunks=len(chunks),
             prosody=prosody,
             exaggeration_effective=TURBO_EXAGGERATION_EFFECTIVE,

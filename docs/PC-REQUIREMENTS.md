@@ -29,12 +29,15 @@ python3 scripts/doctor.py --json   # machine-readable
 
 What works: API starts, login, Generate page, file generation with
 Nano (110M, MIT). What does NOT work: live calls, real-time
-interaction, Turbo at usable speed, Urdu (gated, no engine yet).
+interaction, Turbo at usable speed. Urdu works as an optional,
+experimental engine but is very slow on CPU (`docs/URDU-ENGINE.md`).
 Expected speed: Nano vendor claim is **3× real-time on 8 CPU cores**
 (Resemble AI, verified 2026-10-30 — see `docs/OPEN-SOURCE-CLONERS-2026.md`).
-On a 2-core VM like this build machine, expect **slower than real-time**
-and treat every number as unmeasured until you run
-`scripts/cpu_smoke.py` and a real Nano generation on your hardware.
+**Measured** on a 4-core AVX2 sandbox (2026-12-02, synthetic voice):
+Nano RTF ≈ 1.15 after warm-up (5.7 s for 5.0 s of audio; first request
+21.3 s) — slower than the vendor claim. On a 2-core VM without AVX2
+expect **slower than real-time**; that VM itself is NOT measured — run
+a real generation on your hardware.
 Concurrency: 1 synthesis at a time, by design.
 
 ### Tier B — Dev GPU (one voice, testing, short calls)
@@ -70,8 +73,8 @@ Xplogent speech stack (Whisper + LLM + TTS) at once. See PLAN-v2 D11.
 
 | Model | Size | VRAM (typical) | CPU? |
 |---|---|---|---|
-| Chatterbox Nano 110M* | ~0.5 GB weights | Minimal (edge) | **Yes — 3× real-time, 8 threads (vendor)** |
-| Chatterbox Turbo 350M | ~1–2 GB | 4–6 GB | Runs, not real-time |
+| Chatterbox Nano 110M* | ~0.5 GB weights | Minimal (edge) | **Yes — 3× real-time, 8 threads (vendor claim)**; measured here RTF ≈ 1.15 on 4 cores |
+| Chatterbox Turbo 350M | ~1–2 GB | 4–6 GB | Runs, not real-time (UNVERIFIED here) |
 | Chatterbox Multilingual V3 0.5B | ~2 GB | ~8 GB | No |
 | Qwen3-TTS 0.6B / 1.7B | 0.6B / 1.7B | ~3.5–4 GB / ~3.9 GB | Slow (file-gen only) |
 | F5-TTS ~336M | ~1–2 GB | 2–6 GB (guides vary) | Slow (~2.5× real-time on M5) |

@@ -114,3 +114,74 @@ def test_client_gone_stops_between_chunks_and_frees_the_slot(client, monkeypatch
     assert (
         main.AUDIO_CACHE.get(main.AudioCache.key("mubashir-en-us", LONG, "wav", "")) is None
     )  # partial audio never cached
+
+
+def test_a_long_urdu_job_does_not_block_english(client, monkeypatch) -> None:
+    """Audit P1-7: Urdu and English have separate synthesis slots."""
+    import api.main as main
+    from api.engine import SynthesisResult
+
+    main.AUDIO_CACHE.clear()
+    finished: dict[str, float] = {}
+
+    def synth(voice_id, chunks, prosody=None):  # type: ignore[no-untyped-def]
+        time.sleep(1.5 if voice_id == "mubashir-ur" else 0.1)  # Urdu is slow on CPU
+        return SynthesisResult(pcm16=sine_pcm16(0.1), chunks=len(chunks))
+
+    monkeypatch.setattr(REGISTRY, "synthesize", synth)
+    monkeypatch.setattr(REGISTRY, "ensure_loaded", lambda voice_id: None)
+    started = time.monotonic()
+
+    def post(voice: str, text: str) -> None:
+        r = client.post("/v1/tts", json={"voice_id": voice, "text": text}, headers=AUTH)
+        assert r.status_code == 200, r.text
+        finished[voice] = time.monotonic() - started
+
+    urdu = threading.Thread(target=post, args=("mubashir-ur", "سلام دوستو"))
+    urdu.start()
+    time.sleep(0.2)  # the Urdu job now holds its slot
+    post("mubashir-en-us", "English should not wait for Urdu.")
+    urdu.join()
+    assert finished["mubashir-en-us"] < finished["mubashir-ur"]
+    assert finished["mubashir-en-us"] < 1.0
+    health = client.get("/health").json()["synthesis"]
+    assert set(health) == {"english", "urdu"}
+
+
+def test_an_extra_release_never_opens_a_second_slot() -> None:
+    """Audit P2: an unmatched release() must not let two jobs run at once."""
+
+    async def scenario() -> tuple[bool, bool]:
+        q = SynthesisQueue(max_waiters=2, timeout_s=0.05)
+        assert await q.acquire("one")
+        q.release()
+        q.release()  # bug elsewhere: released twice
+        first = await q.acquire("a")
+        second = await q.acquire("b")  # must time out: only ONE slot
+        return first, second
+
+    assert asyncio.run(scenario()) == (True, False)
+
+
+def test_rate_limiter_memory_is_bounded(monkeypatch) -> None:
+    from api.rate_limit import RateLimiter
+
+    monkeypatch.setattr(RateLimiter, "MAX_KEYS", 50)
+    rl = RateLimiter(per_min=5)
+    for i in range(500):
+        assert rl.allow(f"ip:{i}")[0]
+    assert len(rl._hits) <= 50
+    for _ in range(5):
+        rl.allow("ip:busy")
+    assert rl.allow("ip:busy") == (False, rl.allow("ip:busy")[1])  # still limited
+
+
+def test_cpu_default_queue_wait_is_long_without_compose(monkeypatch) -> None:
+    import runpy
+
+    monkeypatch.delenv("XPLOCLONE_REQUEST_TIMEOUT_S", raising=False)
+    monkeypatch.setenv("XPLOCLONE_DEVICE", "cpu")
+    cfg = runpy.run_path("api/config.py")
+    assert cfg["SETTINGS"].request_timeout_s == 900
+    monkeypatch.setenv("XPLOCLONE_DEVICE", "cuda")
+    assert runpy.run_path("api/config.py")["SETTINGS"].request_timeout_s == 30
