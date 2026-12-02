@@ -10,6 +10,19 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+NANO_REVISION_PIN = "71ccd1d0081b430592cea481f4307e764e07bc64"
+TURBO_REVISION_PIN = "749d1c1a46eb10492095d68fbcf55691ccf137cd"
+
+
+def _pinned_env(name: str, pin: str) -> str:
+    """A model revision from the environment, or the pin when unset OR empty.
+
+    Audit P1-2: Compose's env_file turns ``NAME=`` into "", and
+    ``os.environ.get(name, pin)`` then returned "" — which downloaded the
+    model repo's moving default branch instead of the pinned snapshot.
+    """
+    return os.environ.get(name, "").strip() or pin
+
 
 def _int_env(name: str, default: int) -> int:
     try:
@@ -37,8 +50,8 @@ class Settings:
     # the Nano weights must match the git-master chatterbox code
     # (see pyproject.toml). Turbo's revision is pinned by default
     # and must never be left empty.
-    chatterbox_nano_revision: str = os.environ.get(
-        "XPLOCLONE_CHATTERBOX_NANO_REVISION", "71ccd1d0081b430592cea481f4307e764e07bc64"
+    chatterbox_nano_revision: str = _pinned_env(
+        "XPLOCLONE_CHATTERBOX_NANO_REVISION", NANO_REVISION_PIN
     )
     # Torch threads on CPU (0 = torch default, usually #cores). Set to 8
     # for Nano's vendor-claimed 3x real-time (8 threads).
@@ -50,10 +63,7 @@ class Settings:
     cache_ttl_s: int = _int_env("XPLOCLONE_AUDIO_CACHE_TTL_S", 3600)
     cache_max_entries: int = _int_env("XPLOCLONE_AUDIO_CACHE_MAX_ENTRIES", 32)
     ref_dir: str = os.environ.get("XPLOCLONE_REF_DIR", "api/reference")
-    chatterbox_revision: str = os.environ.get(
-        "XPLOCLONE_CHATTERBOX_REVISION",
-        "749d1c1a46eb10492095d68fbcf55691ccf137cd",
-    )
+    chatterbox_revision: str = _pinned_env("XPLOCLONE_CHATTERBOX_REVISION", TURBO_REVISION_PIN)
     rate_limit_per_min: int = _int_env("XPLOCLONE_RATE_LIMIT_PER_MIN", 60)
     queue_max: int = _int_env("XPLOCLONE_QUEUE_MAX", 10)
     request_timeout_s: int = _int_env("XPLOCLONE_REQUEST_TIMEOUT_S", 30)
