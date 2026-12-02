@@ -50,6 +50,33 @@ A shorter clip is 2.5–3× faster but sounds less like you. Around 8–12 s is
 a sensible start (not measured). Replace the clip any time on the Voices
 page.
 
+### Reproduce (added 2026-12-03)
+
+`scripts/benchmark/urdu_measure.py` fixes the inputs of the speed table
+above: the same two sentences (`السلام علیکم۔` and
+`آج موسم بہت اچھا ہے اور ہم سب خوش ہیں۔`), 16 decoding steps, the pinned
+weights, fp32 on CPU. It runs inside the Urdu image (command in the
+script) and writes `urdu-measure.json` plus the WAVs. The 14 s reference
+was a flite voice made with the API image's ffmpeg
+(`-f lavfi -i "flite=text='This is a synthetic test voice for the XploClone
+installer. It belongs to no real person. The quick brown fox jumps over the
+lazy dog, and the upload page checks that cloning works on a computer
+without a graphics card.'"`, 24 kHz mono); the 4 s one used
+`'This is a short synthetic test voice. It belongs to no one.'`.
+
+Re-run with the script on 2026-12-03 (same 4-core sandbox, 14 s reference,
+4 threads, the Urdu service idle in the background):
+
+| | Sentence 1 | Sentence 2 |
+|---|---|---|
+| Audio / generation time | 1.5 s in 41.5 s | 3.4 s in 45.1 s |
+| Similarity (`similarity.py`, 16 kHz) | 0.62 | 0.76 |
+| Peak RAM of the measuring process | 5.5 GB (the method behind the 4.2 GB above was not recorded; do not compare the two) | |
+
+Generation is not seeded, so times and similarity move between runs
+(the first run measured 53 s / 48 s). Compare like with like: same CPU,
+same reference, several `--repeats`. Similarity is a speaker check only.
+
 Streaming (WebSocket) sends the first sentence on its own. Measured with a
 three-sentence Urdu text and the 14 s clip: first audio after 43 s, whole
 reply after 96 s.
