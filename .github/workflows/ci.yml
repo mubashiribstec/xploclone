@@ -1,0 +1,58 @@
+# XploClone CI (audit item M5). CPU only: no GPU, no model downloads —
+# tests use fake engines. The real-engine checks are documented in
+# docs/BUILD-LOG.md and docs/URDU-ENGINE.md.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: ffmpeg (upload tests convert real audio)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install pinned test dependencies
+        run: python -m pip install -r requirements-ci.txt
+      - name: ruff
+        run: ruff check . && ruff format --check .
+      - name: mypy
+        run: mypy api
+      - name: pytest (includes the model licence gate)
+        run: python -m pytest -q
+
+  web:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+      - run: npm ci --no-audit --no-fund
+      - run: npx tsc --noEmit
+      - run: npm run build
+
+  installer:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck install.sh
+        run: shellcheck install.sh
+      - name: install.sh must stay executable
+        run: test -x install.sh
+      - name: Compose files are valid (CPU and Urdu profiles)
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.cpu.yml config -q
+          COMPOSE_PROFILES=urdu docker compose -f docker-compose.yml -f docker-compose.cpu.yml config -q
