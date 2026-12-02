@@ -17,15 +17,24 @@ type Voice = {
 // reference clip (design change 2026-12-02 — owner request). Voices are
 // still the 3 hardcoded ones: nothing here creates a voice, and Urdu is
 // refused server-side. Guards: api/reference_upload.py.
-function ReferenceUpload({ voiceId, onDone }: { voiceId: string; onDone: () => void }) {
+function ReferenceUpload({
+  voiceId,
+  onDone,
+  needsTranscript = false,
+}: {
+  voiceId: string;
+  onDone: () => void;
+  needsTranscript?: boolean;
+}) {
   const [file, setFile] = useState<File | null>(null);
+  const [transcript, setTranscript] = useState("");
   const [own, setOwn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [inputKey, setInputKey] = useState(0); // remount clears the chosen file
 
   async function upload() {
-    if (!file || !own) return;
+    if (!file || !own || (needsTranscript && !transcript.trim())) return;
     setBusy(true);
     setMsg(null);
     try {
@@ -35,6 +44,7 @@ function ReferenceUpload({ voiceId, onDone }: { voiceId: string; onDone: () => v
           "Content-Type": file.type || "application/octet-stream",
           "X-Own-Voice-Confirmed": "true",
           "X-Upload-Filename": encodeURIComponent(file.name),
+          ...(needsTranscript ? { "X-Reference-Transcript": encodeURIComponent(transcript.trim()) } : {}),
         },
         body: file,
       });
@@ -43,6 +53,7 @@ function ReferenceUpload({ voiceId, onDone }: { voiceId: string; onDone: () => v
         setMsg({ ok: true, text: `Saved — ${d.duration_s} s of audio. This voice now uses your recording.` });
         setFile(null);
         setOwn(false);
+        setTranscript("");
         setInputKey((k) => k + 1);
         onDone();
       } else {
@@ -60,8 +71,9 @@ function ReferenceUpload({ voiceId, onDone }: { voiceId: string; onDone: () => v
     <div className="mt-4 space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-700">
       <p className="font-medium text-zinc-900">Upload your recording</p>
       <p className="text-zinc-600">
-        10–60 s of your own clear speech works best (wav, mp3, m4a, opus; max 25 MB). Replaces
-        this voice&apos;s current recording.
+        {needsTranscript
+          ? "A 5–20 s clip of your own clear speech (wav, mp3, m4a, opus). It can be English — the Urdu engine copies the voice across languages. Replaces the current recording."
+          : "10–60 s of your own clear speech works best (wav, mp3, m4a, opus; max 25 MB). Replaces this voice's current recording."}
       </p>
       <input
         key={inputKey}
@@ -74,6 +86,21 @@ function ReferenceUpload({ voiceId, onDone }: { voiceId: string; onDone: () => v
         }}
         className="block w-full text-xs file:mr-3 file:rounded-md file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-white"
       />
+      {needsTranscript && (
+        <label className="block">
+          <span className="mb-1 block text-zinc-700">
+            What you say in this recording — the exact words, in its language:
+          </span>
+          <textarea
+            dir="auto"
+            rows={3}
+            value={transcript}
+            onChange={(e) => setTranscript(e.target.value.slice(0, 1000))}
+            aria-label={`Transcript for ${voiceId}`}
+            className="w-full rounded-md border border-zinc-300 bg-white p-2 text-xs"
+          />
+        </label>
+      )}
       <label className="flex items-start gap-2">
         <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} className="mt-0.5" />
         <span>This recording is my own voice.</span>
@@ -81,7 +108,7 @@ function ReferenceUpload({ voiceId, onDone }: { voiceId: string; onDone: () => v
       <button
         type="button"
         onClick={() => void upload()}
-        disabled={!file || !own || busy}
+        disabled={!file || !own || busy || (needsTranscript && !transcript.trim())}
         className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 font-medium text-zinc-800 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {busy ? "Uploading…" : "Upload recording"}
@@ -167,14 +194,16 @@ export default function VoicesPage() {
           {voices.map((v) => {
             const loaded = v.status === "loaded";
             const isUrdu = v.voice_id === "mubashir-ur";
+            // The API reports "omnivoice" only when the Urdu engine is installed.
+            const urduOff = isUrdu && v.engine !== "omnivoice";
             return (
               <article key={v.voice_id} className="flex flex-col rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="text-base font-semibold">
                     {v.language === "en-US" ? "🇺🇸 English (US)" : v.language === "en-GB" ? "🇬🇧 English (British)" : "🇵🇰 Urdu"}
                   </h2>
-                  <Badge tone={loaded ? "green" : isUrdu ? "grey" : "amber"}>
-                    {loaded ? "Ready" : isUrdu ? "In research" : "Unavailable"}
+                  <Badge tone={loaded ? "green" : urduOff ? "grey" : "amber"}>
+                    {loaded ? "Ready" : urduOff ? "Not installed" : "Unavailable"}
                   </Badge>
                 </div>
                 <p className="mt-1 font-mono text-xs text-zinc-500">{v.voice_id}</p>
@@ -184,10 +213,11 @@ export default function VoicesPage() {
                   <div className="flex justify-between"><dt>Engine</dt><dd>{v.engine}</dd></div>
                   <div className="flex justify-between"><dt>Status</dt><dd>{v.status}</dd></div>
                 </dl>
-                {isUrdu ? (
+                {urduOff ? (
                   <p className="mt-4 rounded-lg bg-zinc-100 p-3 text-xs text-zinc-600">
-                    Urdu generation is disabled until the gated spike in{" "}
-                    <code>docs/URDU-SPIKE.md</code> passes — there is no engine to test yet.
+                    The Urdu engine is not installed. On the server run{" "}
+                    <code>bash install.sh --lan --urdu</code> (needs about 4.5 GB more RAM and
+                    6 GB disk; its model is licensed for non-commercial use only).
                   </p>
                 ) : (
                   <button
@@ -200,7 +230,19 @@ export default function VoicesPage() {
                     {loaded ? "Use this voice →" : "Unavailable — no recording yet"}
                   </button>
                 )}
-                {!isUrdu && <ReferenceUpload voiceId={v.voice_id} onDone={() => void load()} />}
+                {isUrdu && !urduOff && (
+                  <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                    Experimental: intelligible in tests, not yet blind-tested for how much it
+                    sounds like you. Slow on a CPU (minutes per sentence).
+                  </p>
+                )}
+                {!urduOff && (
+                  <ReferenceUpload
+                    voiceId={v.voice_id}
+                    needsTranscript={isUrdu}
+                    onDone={() => void load()}
+                  />
+                )}
               </article>
             );
           })}
@@ -216,8 +258,8 @@ export default function VoicesPage() {
         A voice reports <code className="rounded bg-zinc-100 px-1">unavailable</code> until
         its reference recording is on the server — upload one above (what to record:{" "}
         <code className="rounded bg-zinc-100 px-1">docs/recording-scripts/</code>). Urdu
-        reports unavailable until the gated spike in{" "}
-        <code className="rounded bg-zinc-100 px-1">docs/URDU-SPIKE.md</code> passes.
+        also needs the optional Urdu engine (see{" "}
+        <code className="rounded bg-zinc-100 px-1">docs/URDU-ENGINE.md</code>).
       </p>
     </main>
   );

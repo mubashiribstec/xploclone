@@ -45,6 +45,8 @@ export async function PUT(req: Request, ctx: { params: Promise<{ voiceId: string
         "Content-Type": req.headers.get("content-type") ?? "application/octet-stream",
         "X-Own-Voice-Confirmed": req.headers.get("x-own-voice-confirmed") ?? "",
         "X-Upload-Filename": req.headers.get("x-upload-filename") ?? "",
+        // Urdu: what is said in the clip (URL-encoded; any language).
+        "X-Reference-Transcript": req.headers.get("x-reference-transcript") ?? "",
       },
       body,
     });
