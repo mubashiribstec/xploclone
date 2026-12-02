@@ -13,7 +13,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/app/.cache/huggingface
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates ffmpeg libsndfile1 \
+    curl ca-certificates ffmpeg git libsndfile1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r appuser -g 10001 && useradd -r -u 10001 -g appuser appuser \
     && mkdir -p /app/.cache/huggingface /app/api/reference \
@@ -33,6 +33,12 @@ COPY api/ ./api/
 
 # Non-root (m12): the service mounts private recordings read-only and
 # serves a public repo's code — it has no business running as root.
+# numba (used by librosa, which chatterbox imports) writes a compile cache
+# next to the installed package by default. site-packages is read-only for
+# appuser, so model load failed with "cannot cache function '__o_fold': no
+# locator available" (found 2026-12-02 in the first real CPU install run).
+ENV NUMBA_CACHE_DIR=/tmp/numba-cache
+
 USER appuser
 
 EXPOSE 8000

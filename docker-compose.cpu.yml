@@ -9,7 +9,7 @@
 #   devices list, remove the deploy block from docker-compose.yml
 #   instead; see docs/TROUBLESHOOTING.md "GPU reservation on CPU")
 # - XPLOCLONE_DEVICE=cpu, XPLOCLONE_ENGINE=nano, XPLOCLONE_TORCH_THREADS=8
-# - Longer healthcheck start-period (CPU model load is slower)
+# - Longer healthcheck start_period (CPU model load is slower)
 #
 # CPU mode is file generation only, never live calls. Nano's vendor
 # claim is 3x real-time on 8 CPU cores — unmeasured here; measure on
@@ -24,14 +24,24 @@ services:
     environment:
       XPLOCLONE_DEVICE: cpu
       XPLOCLONE_ENGINE: nano
-      XPLOCLONE_TORCH_THREADS: "8"
+      # install.sh writes the VM's core count to .env; 8 if unset.
+      XPLOCLONE_TORCH_THREADS: ${XPLOCLONE_TORCH_THREADS:-8}
+      # Download + load Nano in the background at startup, so the first
+      # click in the UI does not wait for a ~1 GB download.
+      XPLOCLONE_WARMUP_ON_STARTUP: ${XPLOCLONE_WARMUP_ON_STARTUP:-1}
+    volumes:
+      # Keep downloaded model weights across restarts/rebuilds.
+      - xploclone-hf-cache:/app/.cache/huggingface
     deploy:
       resources:
         reservations:
-          devices: []
+          devices: !reset []
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
       interval: 30s
       timeout: 5s
-      start-period: 180s
+      start_period: 180s
       retries: 3
+
+volumes:
+  xploclone-hf-cache:
