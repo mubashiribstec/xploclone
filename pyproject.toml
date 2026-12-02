@@ -62,7 +62,17 @@ required-version = ">=0.8"
 
 [build-system]
 requires = ["hatchling"]
-build-backend = "hatchling.build_meta"
+build-backend = "hatchling.build"
+
+# Fixed 2026-12-03 (CI docker job, audit P1-5): the backend was named
+# "hatchling.build_meta" (no such module) and the pinned git dependency is a
+# direct reference, so the project never built. The images run from source
+# (uv sync --no-install-project); this keeps `uv build` working too.
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["api"]
 
 [tool.ruff]
 line-length = 100
