@@ -208,7 +208,12 @@ fi
 
 # Voice files are checked before anything is installed or started.
 check_voice_file() { # $1 = path
-  [ -f "$1" ] || die "Voice file not found: $1"
+  if [ ! -f "$1" ]; then
+    die "Voice file not found on this machine: $1
+  Copy it here first. From the PC that has the file:
+      scp \"$(basename "$1")\" $(id -un)@$(hostname -I 2>/dev/null | awk '{print $1}'):~/
+  then re-run this command. (Or install now without --voice and add the voice later.)"
+  fi
   case "$(basename "$1")" in
     AUD-20261023*)
       die "Refusing $1: the AUD-20261023 recordings are other people (Fatma, Paul Vincent). Only clone the owner's own voice." ;;
@@ -356,6 +361,11 @@ else
   if grep -q '^XPLOCLONE_CHATTERBOX_NANO_REVISION=$' .env; then
     set_env_key XPLOCLONE_CHATTERBOX_NANO_REVISION "$NANO_REVISION"
     log "Filled in the pinned Nano model revision in .env."
+  fi
+  # CPU mode: follow the VM's current core count, so adding vCPUs later
+  # takes effect on the next re-run (it was frozen at first install).
+  if [ "$MODE" = "cpu" ] && [ "$CPU_CORES" -gt 0 ] 2>/dev/null; then
+    set_env_key XPLOCLONE_TORCH_THREADS "$CPU_CORES"
   fi
 fi
 if [ "$RESET_PASSWORD" -eq 1 ] && [ -z "$WEB_PASSWORD" ]; then
