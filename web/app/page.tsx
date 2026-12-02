@@ -119,6 +119,16 @@ function GenerateInner() {
   // first ready one — otherwise a fresh install with only the US clip
   // opened on the unavailable British voice with Generate disabled.
   const voiceChosenRef = useRef(false);
+  // Seconds since Generate was clicked: on a CPU a request can run for
+  // minutes (Urdu especially), and a frozen button looked like a hang.
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!busy) return;
+    setElapsed(0);
+    const started = Date.now();
+    const id = window.setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(id);
+  }, [busy]);
 
   const loadVoices = useCallback(async () => {
     setVoicesState("loading");
@@ -417,7 +427,9 @@ function GenerateInner() {
               }
               className="w-full rounded-xl bg-zinc-900 px-6 py-3 text-sm font-semibold text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40 sm:w-auto"
             >
-              {busy ? "Generating…" : "Generate audio"}
+              {busy
+                ? `Generating… ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`
+                : "Generate audio"}
             </button>
             {voiceUnavailable && (
               <p className="text-sm text-amber-700">

@@ -423,8 +423,8 @@ async def _xploclone_synthesizer(
     # could synthesise on the GPU alongside POST /v1/tts. The WebSocket
     # handler acquires the slot itself and passes its own synthesizer,
     # so it never reaches this function (no double acquire).
-    if not await SYNTHESIS_QUEUE.acquire():
-        raise EngineBusy(voice_id, "Synthesis queue is full or timed out.")
+    if not await SYNTHESIS_QUEUE.acquire(f"{voice_id} (phone call)"):
+        raise EngineBusy(voice_id, SYNTHESIS_QUEUE.busy_message())
     try:
         await asyncio.to_thread(REGISTRY.ensure_loaded, voice_id)
         for chunk in chunks:

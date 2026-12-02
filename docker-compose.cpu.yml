@@ -29,6 +29,11 @@ services:
       # Download + load Nano in the background at startup, so the first
       # click in the UI does not wait for a ~1 GB download.
       XPLOCLONE_WARMUP_ON_STARTUP: ${XPLOCLONE_WARMUP_ON_STARTUP:-1}
+      # How long a request may WAIT for the single synthesis slot. 30 s
+      # suits a GPU; on a CPU one job (Urdu especially) runs for minutes,
+      # so a second request failed with "queue is full or timed out"
+      # (owner's VM, 2026-12-02). Overrides the 30 in .env.
+      XPLOCLONE_REQUEST_TIMEOUT_S: ${XPLOCLONE_CPU_QUEUE_WAIT_S:-900}
     volumes:
       # Keep downloaded model weights across restarts/rebuilds.
       - xploclone-hf-cache:/app/.cache/huggingface

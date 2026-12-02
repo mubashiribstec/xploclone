@@ -40,6 +40,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Generator
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -117,6 +118,20 @@ def _set_torch_threads() -> None:
             "torch thread config failed",
             extra={"fields": {"error": f"{type(exc).__name__}: {exc}"}},
         )
+
+
+#: Set by the HTTP handler to an Event that fires when the client has gone
+#: (2026-12-02). asyncio.to_thread copies context vars into the worker thread,
+#: so synthesize_stream can stop between chunks instead of finishing work
+#: nobody will receive while holding the single synthesis slot. The chunk in
+#: progress still finishes (an engine call cannot be interrupted).
+SYNTHESIS_CANCEL: ContextVar[threading.Event | None] = ContextVar(
+    "xploclone_synthesis_cancel", default=None
+)
+
+
+class SynthesisCancelled(Exception):
+    """The client went away; the remaining chunks were not synthesised."""
 
 
 class EngineUnavailable(Exception):
@@ -514,7 +529,10 @@ class EngineRegistry:
         only removes the wait-for-everything before the first byte.
         """
         self.ensure_loaded(voice_id)
+        cancel = SYNTHESIS_CANCEL.get()
         for chunk in chunks:
+            if cancel is not None and cancel.is_set():
+                raise SynthesisCancelled(voice_id)
             yield self._synthesise_one(voice_id, chunk, prosody)
 
     def synthesize(

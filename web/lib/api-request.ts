@@ -14,6 +14,7 @@ export function postToApi(
   headers: Record<string, string>,
   body: string,
   timeoutMs = API_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<ApiResponse> {
   const target = new URL(url);
   const client = target.protocol === "https:" ? https : http;
@@ -31,6 +32,14 @@ export function postToApi(
       },
     );
     req.setTimeout(timeoutMs, () => req.destroy(new Error("API request timed out")));
+    // The browser went away (reload, closed tab): drop the API request too,
+    // so the API stops synthesising for nobody and frees its only slot.
+    if (signal) {
+      if (signal.aborted) req.destroy(new Error("client disconnected"));
+      signal.addEventListener("abort", () => req.destroy(new Error("client disconnected")), {
+        once: true,
+      });
+    }
     req.on("error", reject);
     req.end(body);
   });

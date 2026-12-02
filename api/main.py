@@ -27,6 +27,7 @@ this build (Phase 3/4/5) — see README "Not built yet".
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
@@ -35,7 +36,7 @@ from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .audio import SAMPLE_RATE, pcm16_to_wav
@@ -43,7 +44,7 @@ from .auth import bearer_token, hash_key, require_api_key
 from .cache import AudioCache
 from .chunking import chunk_text
 from .config import SETTINGS
-from .engine import REGISTRY, EngineUnavailable
+from .engine import REGISTRY, SYNTHESIS_CANCEL, EngineUnavailable, SynthesisCancelled
 from .logging_config import logger
 from .metrics import METRICS
 from .prosody import (
@@ -176,6 +177,8 @@ def health() -> dict[str, object]:
             "ur": REGISTRY.urdu.state(),
         },
         "voices": {v.voice_id: REGISTRY.status(v.voice_id) for v in VOICES},
+        # What holds the single synthesis slot right now (2026-12-02).
+        "synthesis": synthesis_queue.snapshot(),
         "device": SETTINGS.device,
         "engine": SETTINGS.engine,
         "engine_name": REGISTRY.engine_name,
@@ -414,7 +417,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             },
         )
         return _audio_response(payload, cached_pcm, latency_ms, cache="hit", prosody=prosody)
-    acquired = await synthesis_queue.acquire()
+    acquired = await synthesis_queue.acquire(f"{payload.voice_id} ({len(payload.text)} chars)")
     if not acquired:
         latency = (time.monotonic() - started) * 1000.0
         METRICS.record(payload.voice_id, "503", latency, error_code="engine_busy")
@@ -423,11 +426,21 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             content={
                 "detail": {
                     "code": "engine_busy",
-                    "message": "Synthesis queue is full or timed out. Retry shortly.",
+                    # Says WHAT is running and for how long (2026-12-02).
+                    "message": synthesis_queue.busy_message(),
                 }
             },
-            headers={"Retry-After": "5"},
+            headers={"Retry-After": "30"},
         )
+    # While we waited, an identical request may have finished (e.g. the
+    # owner clicked Generate again after a page reload): serve its result
+    # instead of synthesising the same audio a second time.
+    late_hit = AUDIO_CACHE.get(cache_key)
+    if late_hit is not None:
+        synthesis_queue.release()
+        latency_ms = (time.monotonic() - started) * 1000.0
+        METRICS.record(payload.voice_id, "200", latency_ms, chars=len(payload.text))
+        return _audio_response(payload, late_hit, latency_ms, cache="hit", prosody=prosody)
     # Per-sentence streaming (pcm16 only): validate the engine BEFORE
     # headers are sent, then stream chunk-by-chunk. WAV stays whole-file
     # because its header needs the total size up front.
@@ -445,9 +458,37 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         # Streaming: the first sentence alone, so the first audio comes early.
         stream_chunks = chunk_text(text, first_sentence_alone=True)
         return _streaming_pcm16_response(payload, stream_chunks, started, cache_key, prosody)
+    # Stop between chunks if the client goes away (reload, closed tab): on a
+    # CPU a job can run for minutes, and finishing it for nobody held the
+    # only synthesis slot (2026-12-02).
+    client_gone = threading.Event()
+
+    async def _watch_client() -> None:
+        # A blocking receive, not request.is_disconnected(): that one peeks
+        # with an already-cancelled scope, and the logging middleware's
+        # receive wrapper (BaseHTTPMiddleware) needs a task group, so the
+        # peek could never see a disconnect. The body is already read; the
+        # next message is the disconnect when the client leaves.
+        while not client_gone.is_set():
+            message = await request.receive()
+            if message.get("type") == "http.disconnect":
+                client_gone.set()
+                return
+            await asyncio.sleep(0.5)
+
+    watcher = asyncio.create_task(_watch_client())
+    cancel_token = SYNTHESIS_CANCEL.set(client_gone)
     try:
         # Blocking GPU work off the event loop (M2).
         result = await asyncio.to_thread(REGISTRY.synthesize, payload.voice_id, chunks, prosody)
+    except SynthesisCancelled:
+        latency = (time.monotonic() - started) * 1000.0
+        METRICS.record(payload.voice_id, "499", latency, error_code="client_disconnected")
+        logger.info(
+            "synthesis stopped: client gone",
+            extra={"fields": {"voice_id": payload.voice_id, "latency_ms": round(latency, 1)}},
+        )
+        return Response(status_code=499)
     except EngineUnavailable as exc:
         latency = (time.monotonic() - started) * 1000.0
         METRICS.record(payload.voice_id, "503", latency, error_code=exc.code)
@@ -472,6 +513,8 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             detail={"code": "synthesis_failed", "message": "Synthesis failed. Try again shortly."},
         ) from exc
     finally:
+        SYNTHESIS_CANCEL.reset(cancel_token)
+        watcher.cancel()
         synthesis_queue.release()
 
     latency_ms = (time.monotonic() - started) * 1000.0

@@ -39,29 +39,61 @@ class RateLimiter:
 
 
 class SynthesisQueue:
-    """FIFO gate: 1 synthesis at a time, bounded waiters, bounded wait."""
+    """FIFO gate: 1 synthesis at a time, bounded waiters, bounded wait.
+
+    Also records WHAT holds the slot (2026-12-02): on a CPU a single job can
+    run for minutes, and "queue is full or timed out" told the owner nothing.
+    ``busy_message()`` says which voice is generating and for how long.
+    """
 
     def __init__(self, max_waiters: int = 10, timeout_s: float = 30.0) -> None:
         self._sem = asyncio.Semaphore(1)
         self._waiters = 0
         self.max_waiters = max_waiters
         self.timeout_s = timeout_s
+        self._holder: str | None = None
+        self._held_since = 0.0
 
-    async def acquire(self) -> bool:
-        """True if the slot was acquired, False if the queue is full."""
+    async def acquire(self, label: str = "") -> bool:
+        """True if the slot was acquired, False if the queue is full / timed out."""
         if self._waiters >= self.max_waiters:
             return False
         self._waiters += 1
         try:
             await asyncio.wait_for(self._sem.acquire(), timeout=self.timeout_s)
-            return True
         except TimeoutError:
             return False
         finally:
             self._waiters -= 1
+        self._holder = label or "a request"
+        self._held_since = time.monotonic()
+        return True
 
     def release(self) -> None:
+        self._holder = None
         self._sem.release()
+
+    def snapshot(self) -> dict[str, object]:
+        busy = self._holder is not None
+        return {
+            "busy": busy,
+            "running": self._holder if busy else None,
+            "running_s": round(time.monotonic() - self._held_since, 1) if busy else 0.0,
+            "waiting": self._waiters,
+        }
+
+    def busy_message(self) -> str:
+        snap = self.snapshot()
+        if not snap["busy"]:
+            return "The synthesis queue is full. Retry shortly."
+        running_s = float(snap["running_s"])  # type: ignore[arg-type]
+        minutes, seconds = divmod(int(running_s), 60)
+        took = f"{minutes} min {seconds} s" if minutes else f"{seconds} s"
+        return (
+            f"Busy: still generating {snap['running']} (running for {took}; "
+            f"{snap['waiting']} waiting). Waited {self.timeout_s:.0f} s — try again when "
+            "it finishes; the same request then comes straight from the cache."
+        )
 
 
 #: Shared singletons (telephony port, Phase 1). The HTTP endpoint

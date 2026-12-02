@@ -1,0 +1,116 @@
+"""Single synthesis slot on a slow CPU (owner's VM, 2026-12-02): a second
+request failed after 30 s with "queue is full or timed out", abandoned work
+kept the slot, and a retry re-synthesised the same audio."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import time
+import types
+
+from api.audio import sine_pcm16
+from api.engine import REGISTRY, EngineRegistry
+from api.rate_limit import SynthesisQueue
+from tests.conftest import AUTH
+
+LONG = " ".join(f"This is sentence number {i} of a rather long passage of text." for i in range(30))
+
+
+def test_busy_message_names_the_running_job() -> None:
+    async def scenario() -> tuple[str, dict[str, object], dict[str, object]]:
+        q = SynthesisQueue(max_waiters=2, timeout_s=0.05)
+        assert await q.acquire("mubashir-ur (75 chars)")
+        assert not await q.acquire("mubashir-en-us (10 chars)")  # times out
+        msg, snap = q.busy_message(), q.snapshot()
+        q.release()
+        return msg, snap, q.snapshot()
+
+    msg, busy, idle = asyncio.run(scenario())
+    assert "mubashir-ur (75 chars)" in msg and "running for" in msg
+    assert busy["busy"] is True and busy["running"] == "mubashir-ur (75 chars)"
+    assert idle["busy"] is False and idle["running"] is None
+
+
+def test_identical_request_waiting_for_the_slot_reuses_the_result(client, monkeypatch) -> None:
+    from api.main import AUDIO_CACHE
+
+    AUDIO_CACHE.clear()
+    calls = {"n": 0}
+
+    def slow_synth(voice_id, chunks, prosody=None):  # type: ignore[no-untyped-def]
+        from api.engine import SynthesisResult
+
+        calls["n"] += 1
+        time.sleep(0.6)
+        return SynthesisResult(pcm16=sine_pcm16(0.2), chunks=len(chunks))
+
+    monkeypatch.setattr(REGISTRY, "synthesize", slow_synth)
+    body = {"voice_id": "mubashir-en-us", "text": "Same text twice, please."}
+    results: list[object] = []
+
+    def post() -> None:
+        results.append(client.post("/v1/tts", json=body, headers=AUTH))
+
+    first = threading.Thread(target=post)
+    first.start()
+    time.sleep(0.15)  # second click while the first is still synthesising
+    post()
+    first.join()
+    statuses = sorted((r.status_code, r.headers.get("X-Cache")) for r in results)  # type: ignore[attr-defined]
+    assert statuses == [(200, "hit"), (200, "miss")]
+    assert calls["n"] == 1  # synthesised once, not twice
+
+
+def test_client_gone_stops_between_chunks_and_frees_the_slot(client, monkeypatch) -> None:
+    import api.main as main
+    from api.chunking import chunk_text
+    from api.metrics import METRICS
+
+    main.AUDIO_CACHE.clear()
+    done: list[str] = []
+
+    def slow_one(voice_id, chunk, prosody=None):  # type: ignore[no-untyped-def]
+        time.sleep(0.7)
+        done.append(chunk)
+        return sine_pcm16(0.1)
+
+    monkeypatch.setattr(
+        REGISTRY, "synthesize", types.MethodType(EngineRegistry.synthesize, REGISTRY)
+    )
+    monkeypatch.setattr(REGISTRY, "synthesize_one", slow_one)
+    monkeypatch.setattr(REGISTRY, "_synthesise_one", slow_one)
+    monkeypatch.setattr(REGISTRY, "ensure_loaded", lambda voice_id: None)
+    n_chunks = len(chunk_text(LONG))
+    assert n_chunks >= 4
+    gone_before = METRICS.errors_total["mubashir-en-us:client_disconnected"]
+
+    async def scenario() -> None:
+        body = json.dumps({"voice_id": "mubashir-en-us", "text": LONG}).encode()
+        scope = {
+            "type": "http", "method": "POST", "path": "/v1/tts", "raw_path": b"/v1/tts",
+            "query_string": b"", "root_path": "", "scheme": "http", "http_version": "1.1",
+            "server": ("testserver", 80), "client": ("127.0.0.1", 1),
+            "headers": [(b"host", b"testserver"), (b"content-type", b"application/json"),
+                        (b"authorization", AUTH["Authorization"].encode())],
+        }  # fmt: skip
+        inbox = [{"type": "http.request", "body": body, "more_body": False}]
+
+        async def receive():  # type: ignore[no-untyped-def]
+            if inbox:
+                return inbox.pop(0)
+            return {"type": "http.disconnect"}  # the browser is already gone
+
+        async def send(message):  # type: ignore[no-untyped-def]
+            return None
+
+        await main.app(scope, receive, send)
+
+    asyncio.run(scenario())
+    assert len(done) < n_chunks  # stopped early instead of finishing for nobody
+    assert METRICS.errors_total["mubashir-en-us:client_disconnected"] == gone_before + 1
+    assert main.synthesis_queue.snapshot()["busy"] is False
+    assert (
+        main.AUDIO_CACHE.get(main.AudioCache.key("mubashir-en-us", LONG, "wav", "")) is None
+    )  # partial audio never cached

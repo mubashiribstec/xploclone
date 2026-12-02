@@ -196,7 +196,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             {"type": "error", "code": "empty_text", "detail": "Text is empty after normalisation."}
         )
         return
-    acquired = await SYNTHESIS_QUEUE.acquire()
+    acquired = await SYNTHESIS_QUEUE.acquire(f"{voice_id} (stream, {len(text)} chars)")
     if not acquired:
         latency_ms = (time.perf_counter() - t0) * 1000.0
         METRICS.record(voice_id, "503", latency_ms, error_code="engine_busy")
@@ -204,7 +204,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             {
                 "type": "error",
                 "code": "engine_busy",
-                "detail": "Synthesis queue is full or timed out. Retry shortly.",
+                "detail": SYNTHESIS_QUEUE.busy_message(),
                 "retry_after": 5,
             }
         )

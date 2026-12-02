@@ -92,6 +92,18 @@ are actually on Nano (`/health` shows `"engine": "nano"`).
 Treat a stream that ends early as a failure, not as audio, and
 retry. The server logs the real error server-side.
 
+**"Busy: still generating … (running for …)" / "Synthesis queue is full or timed out"**
+There is one synthesis slot, and on a CPU one job can run for minutes
+(Urdu especially). Since 2026-12-02:
+- a waiting request queues for up to **15 minutes** in CPU mode (30 s on
+  GPU; change it with `XPLOCLONE_CPU_QUEUE_WAIT_S` in `.env`);
+- closing or reloading the page stops the job after its current sentence,
+  so the slot frees itself;
+- clicking Generate again with the same text, voice and preset waits for the
+  job already running and then returns its result from the cache — it does
+  not synthesise twice.
+The Health page shows what is running (`synthesis` in `/health`).
+
 ## Auth / API
 
 **401 on POST /v1/tts**

@@ -42,6 +42,8 @@ export async function POST(req: Request) {
       `${API_URL}/v1/tts`,
       { "Content-Type": "application/json", Authorization: `Bearer ${API_KEY}` },
       JSON.stringify(forward),
+      undefined,
+      req.signal,
     );
   } catch {
     return NextResponse.json({ detail: "API unavailable or timed out." }, { status: 502 });
