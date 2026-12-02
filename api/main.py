@@ -30,8 +30,10 @@ import asyncio
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -45,6 +47,7 @@ from .cache import AudioCache
 from .chunking import chunk_text
 from .config import SETTINGS
 from .engine import REGISTRY, SYNTHESIS_CANCEL, EngineUnavailable, SynthesisCancelled
+from .library import Library
 from .logging_config import logger
 from .metrics import METRICS
 from .prosody import (
@@ -108,6 +111,10 @@ synthesis_queue = SYNTHESIS_QUEUE
 # Identical-request audio cache (in-memory, per process). Keyed by
 # (voice_id, normalised text, format, prosody); see api/cache.py.
 AUDIO_CACHE = AudioCache(ttl_s=SETTINGS.cache_ttl_s, max_entries=SETTINGS.cache_max_entries)
+# Generated-audio library (api/library.py) + which library item each cached
+# result came from, so a cache hit can still be rated in the UI.
+LIBRARY = Library(Path(SETTINGS.library_dir), SETTINGS.library_max_mb, SETTINGS.library_max_items)
+LIBRARY_IDS: OrderedDict[str, str] = OrderedDict()
 
 
 class TTSRequest(BaseModel):
@@ -132,6 +139,9 @@ class TTSRequest(BaseModel):
     temperature: float | None = Field(None, ge=0.1, le=1.5)
     top_p: float | None = Field(None, ge=0.05, le=1.0)
     repetition_penalty: float | None = Field(None, ge=1.0, le=2.0)
+    # Take number (2026-12-02): the engines sample, so each take differs.
+    # Part of the cache key — take 2 is a NEW generation, not take 1 again.
+    take: int = Field(1, ge=1, le=10)
 
 
 @app.middleware("http")
@@ -373,6 +383,59 @@ async def clip_audio(voice_id: str, clip_id: str, request: Request) -> Response:
     return Response(content=await asyncio.to_thread(path.read_bytes), media_type="audio/wav")
 
 
+def _no_item() -> JSONResponse:
+    return JSONResponse(
+        status_code=404, content={"detail": {"code": "no_item", "message": "No such item."}}
+    )
+
+
+@app.get("/v1/library")
+async def library_list(
+    request: Request, voice_id: str | None = None, limit: int = 50, offset: int = 0
+) -> JSONResponse:
+    """Generated audio kept on the server, newest first."""
+    require_api_key(request)
+    limit = max(1, min(200, limit))
+    data = await asyncio.to_thread(LIBRARY.list, voice_id, limit, max(0, offset))
+    return JSONResponse(content=data)
+
+
+@app.get("/v1/library/summary")
+async def library_summary(request: Request) -> JSONResponse:
+    """Likes / dislikes per voice and preset — which style works best."""
+    require_api_key(request)
+    return JSONResponse(content=await asyncio.to_thread(LIBRARY.summary))
+
+
+@app.get("/v1/library/{item_id}/audio")
+async def library_audio(item_id: str, request: Request) -> Response:
+    require_api_key(request)
+    path = LIBRARY.audio_path(item_id)
+    if path is None:
+        return _no_item()
+    return Response(content=await asyncio.to_thread(path.read_bytes), media_type="audio/wav")
+
+
+class RatingRequest(BaseModel):
+    rating: int = Field(..., ge=-1, le=1)
+
+
+@app.patch("/v1/library/{item_id}")
+async def library_rate(item_id: str, body: RatingRequest, request: Request) -> JSONResponse:
+    """+1 = sounds like me, -1 = does not, 0 = clear."""
+    require_api_key(request)
+    meta = await asyncio.to_thread(LIBRARY.rate, item_id, body.rating)
+    return JSONResponse(content=meta) if meta is not None else _no_item()
+
+
+@app.delete("/v1/library/{item_id}")
+async def library_delete(item_id: str, request: Request) -> JSONResponse:
+    require_api_key(request)
+    if not await asyncio.to_thread(LIBRARY.delete, item_id):
+        return _no_item()
+    return JSONResponse(content={"deleted": item_id})
+
+
 @app.post("/v1/tts")
 async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore[no-untyped-def]
     started = time.monotonic()
@@ -469,7 +532,10 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     # "hello." (same after normalisation) share one entry — AND the
     # prosody fragment, so a "natural" request never gets a cached
     # "default" take.
-    cache_key = AudioCache.key(payload.voice_id, text, payload.format, prosody.cache_fragment())
+    take_fragment = f"|take={payload.take}" if payload.take > 1 else ""
+    cache_key = AudioCache.key(
+        payload.voice_id, text, payload.format, prosody.cache_fragment() + take_fragment
+    )
     cached_pcm = AUDIO_CACHE.get(cache_key)
     METRICS.record_cache(cached_pcm is not None)
     if cached_pcm is not None:
@@ -492,7 +558,10 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                 }
             },
         )
-        return _audio_response(payload, cached_pcm, latency_ms, cache="hit", prosody=prosody)
+        return _audio_response(
+            payload, cached_pcm, latency_ms, cache="hit", prosody=prosody,
+            library_id=LIBRARY_IDS.get(cache_key),
+        )  # fmt: skip
     acquired = await synthesis_queue.acquire(f"{payload.voice_id} ({len(payload.text)} chars)")
     if not acquired:
         latency = (time.monotonic() - started) * 1000.0
@@ -516,7 +585,10 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         synthesis_queue.release()
         latency_ms = (time.monotonic() - started) * 1000.0
         METRICS.record(payload.voice_id, "200", latency_ms, chars=len(payload.text))
-        return _audio_response(payload, late_hit, latency_ms, cache="hit", prosody=prosody)
+        return _audio_response(
+            payload, late_hit, latency_ms, cache="hit", prosody=prosody,
+            library_id=LIBRARY_IDS.get(cache_key),
+        )  # fmt: skip
     # Per-sentence streaming (pcm16 only): validate the engine BEFORE
     # headers are sent, then stream chunk-by-chunk. WAV stays whole-file
     # because its header needs the total size up front.
@@ -613,7 +685,12 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         },
     )
     AUDIO_CACHE.put(cache_key, result.pcm16)
-    return _audio_response(payload, result.pcm16, latency_ms, cache="miss", prosody=prosody)
+    library_id = await asyncio.to_thread(
+        _save_to_library, payload, prosody, result.pcm16, latency_ms, cache_key
+    )
+    return _audio_response(
+        payload, result.pcm16, latency_ms, cache="miss", prosody=prosody, library_id=library_id
+    )
 
 
 def _prosody_headers(prosody: ProsodySettings) -> dict[str, str]:
@@ -630,12 +707,44 @@ def _prosody_headers(prosody: ProsodySettings) -> dict[str, str]:
     }
 
 
+def _save_to_library(
+    payload: TTSRequest,
+    prosody: ProsodySettings,
+    pcm16: bytes,
+    latency_ms: float,
+    cache_key: str,
+) -> str | None:
+    """Keep a new generation in the library (blocking file IO: run in a thread)."""
+    is_urdu = payload.voice_id == "mubashir-ur"
+    selection = ClipStore(REGISTRY.ref_dir).list(payload.voice_id)["selection"]
+    item_id = LIBRARY.save(
+        pcm16,
+        SAMPLE_RATE,
+        {
+            "voice_id": payload.voice_id,
+            "text": payload.text,
+            "preset": prosody.preset,
+            "take": payload.take,
+            "chars": len(payload.text),
+            "latency_ms": round(latency_ms, 1),
+            "engine": "omnivoice" if is_urdu else f"chatterbox-{REGISTRY.engine_name}",
+            "reference_clip": (selection.get("active") or {}).get("clip"),
+        },
+    )
+    if item_id:
+        LIBRARY_IDS[cache_key] = item_id
+        while len(LIBRARY_IDS) > 256:
+            LIBRARY_IDS.popitem(last=False)
+    return item_id
+
+
 def _audio_response(
     payload: TTSRequest,
     pcm16: bytes,
     latency_ms: float,
     cache: str,
     prosody: ProsodySettings,
+    library_id: str | None = None,
 ) -> StreamingResponse:
     """Whole-file response (WAV, or pcm16 when streaming is off)."""
     if payload.format == "pcm16":
@@ -659,6 +768,8 @@ def _audio_response(
             "X-XploClone-Latency-Ms": f"{latency_ms:.1f}",
             "X-Watermark": "perth-unverified",
             "X-Cache": cache,
+            "X-Take": str(payload.take),
+            **({"X-Library-Id": library_id} if library_id else {}),
             **_prosody_headers(prosody),
             "Content-Disposition": (
                 f'attachment; filename="xploclone-{payload.voice_id}.{extension}"'
@@ -727,6 +838,9 @@ def _streaming_pcm16_response(
             latency_ms = (time.monotonic() - started) * 1000.0
             if completed:
                 AUDIO_CACHE.put(cache_key, b"".join(collected))
+                await asyncio.to_thread(
+                    _save_to_library, payload, prosody, b"".join(collected), latency_ms, cache_key
+                )
                 METRICS.record(payload.voice_id, "200", latency_ms, chars=len(payload.text))
             elif error_code is not None:
                 METRICS.record(payload.voice_id, "503", latency_ms, error_code=error_code)

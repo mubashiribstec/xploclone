@@ -52,3 +52,6 @@ Thumbs.db
 # Local outputs (benchmark audio, generated files)
 outputs/
 benchmark-output/
+
+# Generated-audio library when running the API outside Docker (api/library.py).
+data/

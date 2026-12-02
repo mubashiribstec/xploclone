@@ -82,6 +82,10 @@ class Settings:
     urdu_url: str = os.environ.get("XPLOCLONE_URDU_URL", "").strip().rstrip("/")
     # CPU Urdu is slow (measured RTF ~10 on 4 cores): allow long renders.
     urdu_timeout_s: int = _int_env("XPLOCLONE_URDU_TIMEOUT_S", 1800)
+    # Library of generated audio (api/library.py). MAX_MB=0 turns it off.
+    library_dir: str = os.environ.get("XPLOCLONE_LIBRARY_DIR", "data/library")
+    library_max_mb: int = _int_env("XPLOCLONE_LIBRARY_MAX_MB", 1024)
+    library_max_items: int = _int_env("XPLOCLONE_LIBRARY_MAX_ITEMS", 1000)
 
 
 SETTINGS = Settings()

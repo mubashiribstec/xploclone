@@ -28,6 +28,8 @@ services:
         required: false
     environment:
       XPLOCLONE_REF_DIR: /app/api/reference
+      # Library of generated audio (Library page): kept across restarts.
+      XPLOCLONE_LIBRARY_DIR: /app/data/library
     volumes:
       # Host path for reference clips — set in .env or edit here.
       # Leave commented out until recordings exist; the API then reports
@@ -37,6 +39,7 @@ services:
       # their own voice in the web UI (Voices page). install.sh gives this
       # folder to the container's user (uid 10001).
       - ./api/reference:/app/api/reference
+      - xploclone-library:/app/data/library
     ports:
       - "127.0.0.1:8000:8000"
     deploy:
@@ -103,3 +106,4 @@ services:
 
 volumes:
   xploclone-urdu-hf-cache:
+  xploclone-library:
