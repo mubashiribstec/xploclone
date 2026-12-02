@@ -1,0 +1,36 @@
+{
+  "_comment": "Every model XploClone can download, with its licences and the pinned revision the code uses. tests/test_model_licenses.py fails if a model in the code has no record here or its pin differs. Checked 2026-12-02 against the Hugging Face model cards and the upstream LICENSE files. Human-readable: docs/MODEL-LICENSES.md.",
+  "models": [
+    {
+      "id": "ResembleAI/chatterbox-turbo",
+      "role": "English voices on GPU (Chatterbox Turbo 350M)",
+      "revision": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
+      "code_license": "MIT",
+      "weights_license": "MIT",
+      "commercial_use": true,
+      "source": "https://huggingface.co/ResembleAI/chatterbox-turbo",
+      "verified": "2026-12-02"
+    },
+    {
+      "id": "ResembleAI/chatterbox-nano",
+      "role": "English voices on CPU (Chatterbox Nano 110M)",
+      "revision": "71ccd1d0081b430592cea481f4307e764e07bc64",
+      "code_license": "MIT",
+      "weights_license": "MIT",
+      "commercial_use": true,
+      "source": "https://huggingface.co/ResembleAI/chatterbox-nano",
+      "verified": "2026-12-02"
+    },
+    {
+      "id": "k2-fsa/OmniVoice",
+      "role": "Urdu voice (optional Urdu engine, OmniVoice 0.6B)",
+      "revision": "3fc979d1cd72492cd679c5ac2611e0d7ac047ba1",
+      "code_license": "Apache-2.0",
+      "weights_license": "CC-BY-NC-4.0 (model card: 'licensed under the CC-BY-NC due to constraints from its training data'); bundled audio_tokenizer: Boson Higgs Audio 2 Community License",
+      "commercial_use": false,
+      "source": "https://huggingface.co/k2-fsa/OmniVoice",
+      "verified": "2026-12-02",
+      "notes": "Non-commercial only. Fine for XploClone's private, personal-use premise; stop and re-check before any commercial or public use. Weights download at runtime into a Docker volume and are never copied into the repo."
+    }
+  ]
+}

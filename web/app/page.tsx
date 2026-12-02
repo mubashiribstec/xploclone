@@ -47,6 +47,11 @@ const FALLBACK_VOICES: Voice[] = [
 
 const SAMPLES: { id: string; label: string; text: string }[] = [
   {
+    id: "urdu",
+    label: "Urdu greeting",
+    text: "السلام علیکم۔ آپ سے بات کر کے بہت خوشی ہوئی۔ کیا آپ کل صبح 10 بجے فارغ ہیں؟",
+  },
+  {
     id: "greeting",
     label: "Greeting",
     text: "Hello, thank you for speaking with me today. I hope you are doing well, and I am glad we could find a time to talk.",
@@ -153,7 +158,7 @@ function GenerateInner() {
   // Voices page links here with ?voice=mubashir-en-us to pre-select a voice.
   useEffect(() => {
     const v = searchParams.get("voice");
-    if (v === "mubashir-en-us" || v === "mubashir-en-gb") {
+    if (v === "mubashir-en-us" || v === "mubashir-en-gb" || v === "mubashir-ur") {
       voiceChosenRef.current = true;
       setVoiceId(v);
     }
@@ -193,7 +198,7 @@ function GenerateInner() {
 
   function loadHistoryEntry(h: HistoryEntry) {
     setText(h.text.slice(0, MAX_CHARS));
-    if (h.voice_id === "mubashir-en-us" || h.voice_id === "mubashir-en-gb") {
+    if (h.voice_id === "mubashir-en-us" || h.voice_id === "mubashir-en-gb" || h.voice_id === "mubashir-ur") {
       voiceChosenRef.current = true;
       setVoiceId(h.voice_id);
     }
@@ -291,6 +296,10 @@ function GenerateInner() {
 
   const selected = voices.find((v) => v.voice_id === voiceId);
   const urdu = voices.find((v) => v.voice_id === "mubashir-ur");
+  // The API reports engine "omnivoice" for Urdu only when the Urdu engine
+  // container is installed (install.sh --urdu).
+  const urduInstalled = urdu?.engine === "omnivoice";
+  const urduSelected = voiceId === "mubashir-ur";
   const voiceUnavailable = selected?.status !== "loaded";
   const canGenerate = !busy && text.trim().length > 0 && !voiceUnavailable;
 
@@ -300,8 +309,8 @@ function GenerateInner() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Generate audio</h1>
           <p className="mt-1 text-sm text-zinc-600">
-            Mubashir Ali&apos;s voice only. English (US / British) in Phase 1. Urdu is in
-            research — no engine yet.
+            Mubashir Ali&apos;s voice only. English (US / British), and Urdu (experimental,
+            slow on a CPU) when the Urdu engine is installed.
           </p>
         </div>
         <Badge tone={voicesState === "error" ? "red" : "green"}>
@@ -343,6 +352,7 @@ function GenerateInner() {
               value={text}
               onChange={(e) => setText(e.target.value.slice(0, MAX_CHARS))}
               rows={7}
+              dir="auto"
               placeholder="Type or paste the text to speak…"
               className="mt-3 w-full rounded-xl border border-zinc-300 bg-white p-3 text-sm leading-relaxed focus:border-indigo-500"
             />
@@ -417,6 +427,12 @@ function GenerateInner() {
                   Voices
                 </a>{" "}
                 page to enable it.
+              </p>
+            )}
+            {urduSelected && !voiceUnavailable && (
+              <p className="text-sm text-zinc-600">
+                Urdu runs on the CPU: one sentence can take one to several minutes — keep this
+                page open. Style presets apply to English only.
               </p>
             )}
           </div>
@@ -521,10 +537,13 @@ function GenerateInner() {
         <aside className="space-y-6">
           <section aria-labelledby="voice-heading" className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
             <h2 id="voice-heading" className="text-base font-semibold">Voice</h2>
-            <p className="mt-1 text-xs text-zinc-500">Only your voice, in two English accents.</p>
+            <p className="mt-1 text-xs text-zinc-500">
+              Only your voice: English (US / British){" "}
+              {urduInstalled ? "and Urdu." : "— Urdu when its engine is installed."}
+            </p>
             <div className="mt-4 space-y-2" role="group" aria-label="Choose a voice">
               {voices
-                .filter((v) => v.voice_id !== "mubashir-ur")
+                .filter((v) => v.voice_id !== "mubashir-ur" || urduInstalled)
                 .map((v) => {
                   const active = voiceId === v.voice_id;
                   const loaded = v.status === "loaded";
@@ -547,7 +566,11 @@ function GenerateInner() {
                     >
                       <span>
                         <span className="block font-medium">
-                          {v.language === "en-US" ? "🇺🇸 English (US)" : "🇬🇧 English (British)"}
+                          {v.language === "en-US"
+                            ? "🇺🇸 English (US)"
+                            : v.language === "en-GB"
+                              ? "🇬🇧 English (British)"
+                              : "🇵🇰 Urdu (experimental)"}
                         </span>
                         <span className={`block text-xs ${active ? "text-zinc-300" : "text-zinc-500"}`}>
                           {v.voice_id}
@@ -560,13 +583,15 @@ function GenerateInner() {
               {voices.length === 0 && (
                 <p className="text-sm text-zinc-500">Loading voices…</p>
               )}
-              {urdu && (
+              {urdu && !urduInstalled && (
                 <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-100 p-3 text-sm text-zinc-500">
                   <span>
                     <span className="block font-medium">🇵🇰 Urdu</span>
-                    <span className="block text-xs">mubashir-ur · in research, no engine yet</span>
+                    <span className="block text-xs">
+                      not installed — re-run the installer with <code>--urdu</code>
+                    </span>
                   </span>
-                  <Badge tone="grey">In research</Badge>
+                  <Badge tone="grey">Off</Badge>
                 </div>
               )}
             </div>
@@ -724,7 +749,10 @@ function GenerateInner() {
           <section aria-labelledby="limits-heading" className="rounded-2xl border border-zinc-200 bg-white p-5 text-sm shadow-sm">
             <h2 id="limits-heading" className="text-base font-semibold">What this UI cannot do yet</h2>
             <ul className="mt-3 list-disc space-y-1.5 pl-5 text-zinc-600">
-              <li>Urdu generation — gated research spike, no engine yet.</li>
+              <li>
+                Urdu is experimental: intelligible in tests, but not yet blind-tested for
+                how much it sounds like you (target similarity 0.80), and slow on a CPU.
+              </li>
               <li>Live-call streaming — Phase 3 (WebSocket, Xplogent).</li>
               <li>MP3 output — WAV / PCM16 only in Phase 1.</li>
               <li>Adding a voice — your voice only, by design.</li>

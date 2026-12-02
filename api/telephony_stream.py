@@ -63,11 +63,11 @@ from .config import SETTINGS
 from .engine import REGISTRY, EngineUnavailable
 from .logging_config import logger
 from .metrics import METRICS
-from .normalize import apply_tag_policy, humanize_text, normalize_text
 from .prosody import ProsodySettings, resolve_prosody
 from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE
 from .telephony_audio import FRAME_BYTES, PHONE_SAMPLE_RATE, ULAW_SILENCE
 from .telephony_session import render_ulaw
+from .text_pipeline import prepare_text
 from .voices import get_voice
 
 router = APIRouter()
@@ -185,17 +185,17 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             }
         )
         return
-    # Text pipeline (same order as POST /v1/tts): tag policy first,
-    # then normalisation, then humanise. Normalised exactly once, on
-    # the whole text, before chunking (render_ulaw chunks it).
-    norm = humanize_text(normalize_text(apply_tag_policy(text, allow_tags=True)))
+    # Text pipeline: the same language-aware step as POST /v1/tts
+    # (api/text_pipeline.py). Normalised exactly once, on the whole text,
+    # before chunking (render_ulaw chunks it).
+    voice = get_voice(voice_id)
+    assert voice is not None  # checked above; keeps mypy honest below
+    norm = prepare_text(text, voice.language)
     if not norm:
         await websocket.send_json(
             {"type": "error", "code": "empty_text", "detail": "Text is empty after normalisation."}
         )
         return
-    voice = get_voice(voice_id)
-    assert voice is not None  # checked above; keeps mypy honest below
     acquired = await SYNTHESIS_QUEUE.acquire()
     if not acquired:
         latency_ms = (time.perf_counter() - t0) * 1000.0

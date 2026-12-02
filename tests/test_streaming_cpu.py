@@ -17,7 +17,17 @@ from tests.conftest import AUTH
 
 
 def test_pcm16_streams_first_chunk_early(client, monkeypatch) -> None:
-    """D4 fix: pcm16 first byte arrives after chunk 1, not after chunk 2."""
+    """D4 fix: pcm16 first byte arrives after chunk 1, not after chunk 2.
+
+    Rewritten 2026-12-02: the old version used TestClient, which buffers the
+    whole response, and its two short sentences were joined into ONE chunk —
+    so it passed without ever proving streaming. Now the app is driven at
+    the ASGI level and each body message is timestamped as it is sent.
+    """
+    import asyncio
+    import json
+
+    import api.main as main
     from api.audio import sine_pcm16
     from api.engine import REGISTRY
 
@@ -27,27 +37,56 @@ def test_pcm16_streams_first_chunk_early(client, monkeypatch) -> None:
 
     monkeypatch.setattr(REGISTRY, "synthesize_one", slow_one)
     monkeypatch.setattr(REGISTRY, "ensure_loaded", lambda voice_id: None)
+    main.AUDIO_CACHE.clear()
 
-    started = time.monotonic()
-    first_byte_at: list[float] = []
-    with client.stream(
-        "POST",
-        "/v1/tts",
-        json={
-            "voice_id": "mubashir-en-gb",
-            "text": "First sentence here. Second sentence here.",
-            "format": "pcm16",
-        },
-        headers=AUTH,
-    ) as r:
-        assert r.status_code == 200
-        assert r.headers.get("X-Streaming") == "per-sentence"
-        for _chunk in r.iter_bytes():
-            first_byte_at.append(time.monotonic() - started)
-            break
-    assert first_byte_at, "stream produced no bytes"
-    # Two chunks at 0.4 s each = 0.8 s total; first byte must be < 0.65 s.
-    assert first_byte_at[0] < 0.65, f"first byte arrived at {first_byte_at[0]:.2f}s (not streaming)"
+    async def run() -> list[float]:
+        body = json.dumps(
+            {
+                "voice_id": "mubashir-en-gb",
+                "text": "First sentence here. Second sentence here.",
+                "format": "pcm16",
+            }
+        ).encode()
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/v1/tts",
+            "raw_path": b"/v1/tts",
+            "query_string": b"",
+            "root_path": "",
+            "scheme": "http",
+            "http_version": "1.1",
+            "server": ("testserver", 80),
+            "client": ("127.0.0.1", 1),
+            "headers": [
+                (b"host", b"testserver"),
+                (b"content-type", b"application/json"),
+                (b"authorization", AUTH["Authorization"].encode()),
+            ],
+        }
+        inbox = [{"type": "http.request", "body": body, "more_body": False}]
+
+        async def receive():  # type: ignore[no-untyped-def]
+            if inbox:
+                return inbox.pop(0)
+            await asyncio.sleep(5)
+            return {"type": "http.disconnect"}
+
+        started = time.monotonic()
+        sent_at: list[float] = []
+
+        async def send(message):  # type: ignore[no-untyped-def]
+            if message["type"] == "http.response.body" and message.get("body"):
+                sent_at.append(time.monotonic() - started)
+
+        await main.app(scope, receive, send)
+        return sent_at
+
+    sent_at = asyncio.run(run())
+    assert len(sent_at) == 2, f"expected one body message per sentence, got {sent_at}"
+    # Two sentences at 0.4 s each: the first must go out before the second is made.
+    assert sent_at[0] < 0.65, f"first audio at {sent_at[0]:.2f}s (not streaming)"
+    assert sent_at[1] > sent_at[0] + 0.3
 
 
 def test_wav_stays_whole_file(client) -> None:

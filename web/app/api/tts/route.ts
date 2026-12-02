@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { postToApi } from "@/lib/api-request";
 import { allowSession, requireWebSession } from "@/lib/web-rate-limit";
 
 // Server-side proxy: the browser never talks to the GPU server and the
@@ -35,33 +36,38 @@ export async function POST(req: Request) {
   for (const key of ["preset", "style", "exaggeration", "cfg_weight", "temperature", "top_p", "repetition_penalty"]) {
     if (body[key] !== undefined) forward[key] = body[key];
   }
-  let res: Response;
+  let res;
   try {
-    res = await fetch(`${API_URL}/v1/tts`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${API_KEY}`,
-      },
-      body: JSON.stringify(forward),
-    });
+    res = await postToApi(
+      `${API_URL}/v1/tts`,
+      { "Content-Type": "application/json", Authorization: `Bearer ${API_KEY}` },
+      JSON.stringify(forward),
+    );
   } catch {
-    return NextResponse.json({ detail: "API unavailable." }, { status: 502 });
+    return NextResponse.json({ detail: "API unavailable or timed out." }, { status: 502 });
   }
-  if (!res.ok) {
-    const detail = await res.json().catch(() => ({ detail: `API error ${res.status}` }));
+  if (res.status !== 200) {
+    let detail: unknown;
+    try {
+      detail = JSON.parse(res.body.toString("utf8"));
+    } catch {
+      detail = { detail: `API error ${res.status}` };
+    }
     return NextResponse.json(detail, { status: res.status });
   }
-  const buf = await res.arrayBuffer();
-  return new NextResponse(buf, {
+  const h = (name: string) => {
+    const v = res.headers[name.toLowerCase()];
+    return Array.isArray(v) ? v.join(", ") : (v ?? "");
+  };
+  return new NextResponse(new Uint8Array(res.body), {
     status: 200,
     headers: {
       "Content-Type": "audio/wav",
-      "X-XploClone-Voice": res.headers.get("X-XploClone-Voice") ?? "",
-      "X-XploClone-Chars": res.headers.get("X-XploClone-Chars") ?? "",
-      "X-XploClone-Latency-Ms": res.headers.get("X-XploClone-Latency-Ms") ?? "",
-      "X-XploClone-Preset": res.headers.get("X-XploClone-Preset") ?? "",
-      "X-Watermark": res.headers.get("X-Watermark") ?? "",
+      "X-XploClone-Voice": h("X-XploClone-Voice"),
+      "X-XploClone-Chars": h("X-XploClone-Chars"),
+      "X-XploClone-Latency-Ms": h("X-XploClone-Latency-Ms"),
+      "X-XploClone-Preset": h("X-XploClone-Preset"),
+      "X-Watermark": h("X-Watermark"),
     },
   });
 }

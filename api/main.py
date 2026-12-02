@@ -31,6 +31,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -45,7 +46,6 @@ from .config import SETTINGS
 from .engine import REGISTRY, EngineUnavailable
 from .logging_config import logger
 from .metrics import METRICS
-from .normalize import apply_tag_policy, humanize_text, normalize_text
 from .prosody import (
     TURBO_CFG_EFFECTIVE,
     TURBO_EXAGGERATION_EFFECTIVE,
@@ -61,6 +61,7 @@ from .reference_upload import (
     replace_reference,
 )
 from .telephony_stream import router as telephony_stream_router
+from .text_pipeline import prepare_text
 from .voices import ENGLISH_VOICE_IDS, VOICES, get_voice
 
 
@@ -171,7 +172,8 @@ def health() -> dict[str, object]:
             # The English engine itself (loaded even before any voice clip
             # exists); "ready" above additionally needs a voice clip.
             "en": REGISTRY.load_state,
-            "ur": "unavailable",
+            # not_configured | loading | loaded | failed | unreachable
+            "ur": REGISTRY.urdu.state(),
         },
         "voices": {v.voice_id: REGISTRY.status(v.voice_id) for v in VOICES},
         "device": SETTINGS.device,
@@ -204,7 +206,7 @@ def list_voices() -> dict[str, object]:
                 "engine": (
                     f"chatterbox-{REGISTRY.engine_name}"
                     if v.voice_id in ENGLISH_VOICE_IDS
-                    else v.engine
+                    else ("omnivoice" if REGISTRY.urdu.configured else v.engine)
                 ),
                 "status": REGISTRY.status(v.voice_id),
                 "description": v.description,
@@ -225,7 +227,7 @@ async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
     """
     started = time.monotonic()
     try:
-        check_voice(voice_id)
+        check_voice(voice_id, REGISTRY.urdu.configured)
     except UploadRejected as exc:
         return JSONResponse(
             status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
@@ -257,7 +259,12 @@ async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
                 )
             chunks.append(part)
         seconds = await asyncio.to_thread(
-            replace_reference, REGISTRY.ref_dir, voice_id, b"".join(chunks)
+            replace_reference,
+            REGISTRY.ref_dir,
+            voice_id,
+            b"".join(chunks),
+            unquote(request.headers.get("x-reference-transcript", "")),
+            REGISTRY.urdu.configured,
         )
     except UploadRejected as exc:
         METRICS.record(voice_id, str(exc.status), 0.0, error_code=exc.code)
@@ -371,7 +378,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     # rest), then normalisation (numbers/dates/postcodes), then
     # humanize (line breaks -> sentence breaks, long sentences split).
     # humanize only inserts punctuation breaks; the words are unchanged.
-    text = humanize_text(normalize_text(apply_tag_policy(payload.text, allow_tags=True)))
+    text = prepare_text(payload.text, voice.language)
     if not text:
         raise HTTPException(
             status_code=400,
@@ -435,7 +442,9 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                 status_code=503,
                 detail={"code": exc.code, "message": exc.reason},
             ) from exc
-        return _streaming_pcm16_response(payload, chunks, started, cache_key, prosody)
+        # Streaming: the first sentence alone, so the first audio comes early.
+        stream_chunks = chunk_text(text, first_sentence_alone=True)
+        return _streaming_pcm16_response(payload, stream_chunks, started, cache_key, prosody)
     try:
         # Blocking GPU work off the event loop (M2).
         result = await asyncio.to_thread(REGISTRY.synthesize, payload.voice_id, chunks, prosody)

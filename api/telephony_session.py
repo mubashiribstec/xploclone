@@ -480,7 +480,7 @@ async def render_ulaw(
     """
     resolved_prosody = prosody or DEFAULT_PROSODY
     synth = synthesizer or _xploclone_synthesizer
-    chunks = chunk_text(text)
+    chunks = chunk_text(text, first_sentence_alone=True)  # early first audio
     if not chunks:
         return
     key = _speech_key(text, voice, language, resolved_prosody)

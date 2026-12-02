@@ -8,7 +8,7 @@ reprice, or take away.
 
 Implements **PLAN-v2** (`PLAN-v2.md`, which supersedes `PLAN-v1.md` after
 `AUDIT-v1.md`). Phase 0 + Phase 1 (English MVP) are in this branch.
-Urdu is a gated research spike — it is **not** shipped in v1.
+Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash install.sh --urdu`; weights non-commercial) — see `docs/URDU-ENGINE.md`. It is intelligible in tests but not yet blind-tested against the owner's real voice.
 
 ## What is built (Phase 0 + Phase 1)
 
@@ -52,7 +52,7 @@ Urdu is a gated research spike — it is **not** shipped in v1.
 
 | Item | Phase | Gate / blocker |
 |---|---|---|
-| Urdu engine (`mubashir-ur`) | 2, gated | `docs/URDU-SPIKE.md` must PASS first. Until then `POST /v1/tts` for `mubashir-ur` returns **503 `engine_unavailable`** — never a silent fallback. |
+| Urdu engine (`mubashir-ur`) | experimental | Optional OmniVoice container (`install.sh --urdu`, `docs/URDU-ENGINE.md`). Without it — or while it loads, or with no Urdu recording — `mubashir-ur` returns **503 `engine_unavailable`**, never a silent fallback. The blind test (`docs/BENCHMARK.md`) is still to do. |
 | Live-call WebSocket `/v1/tts/stream`, 8 kHz μ-law, barge-in | 3 | Gate 3: real phone line with Xplogent, end-to-end turn p95 < 800 ms, GPU-down fallback tested. |
 | LoRA fine-tune per voice | 4 | Only if zero-shot fails Gate 1; must beat zero-shot by ≥ 0.5 MOS or revert. |
 | Backup/restore (tested), hardening, handover audit | 5 | Audit of the built project; all critical issues fixed or recorded. |

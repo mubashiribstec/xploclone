@@ -79,3 +79,27 @@ services:
       api:
         condition: service_healthy
     restart: unless-stopped
+
+  # Urdu engine (OmniVoice, CPU) — optional: only with the "urdu" profile
+  # (install.sh --urdu writes COMPOSE_PROFILES=urdu and XPLOCLONE_URDU_URL
+  # to .env). Own container because OmniVoice needs a newer transformers
+  # than Chatterbox. Needs ~4.5 GB RAM more and ~6 GB disk (2.5 GB weights,
+  # CC-BY-NC: non-commercial only). Reachable only by the API on the
+  # private Compose network — no port is published. See docs/URDU-ENGINE.md.
+  urdu:
+    profiles: ["urdu"]
+    build:
+      context: .
+      dockerfile: Dockerfile.urdu
+    image: xploclone-urdu:0.1.0
+    environment:
+      XPLOCLONE_URDU_STEPS: ${XPLOCLONE_URDU_STEPS:-16}
+      XPLOCLONE_URDU_THREADS: ${XPLOCLONE_URDU_THREADS:-0}
+    volumes:
+      # Read-only: the Urdu reference clip the owner uploads (Voices page).
+      - ./api/reference:/ref:ro
+      - xploclone-urdu-hf-cache:/app/.cache/huggingface
+    restart: unless-stopped
+
+volumes:
+  xploclone-urdu-hf-cache:
