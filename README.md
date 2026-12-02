@@ -64,6 +64,20 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 | MP3 output | — | Not in v1. WAV / PCM16 only. Add behind a flag + test if needed. |
 | GPU inference | 1 | **Not tested in this environment (no GPU here).** Needs owner/GPU verification — see `docs/BUILD-LOG.md`. Latency figures in PLAN-v2 are targets, not measurements. |
 
+## What is verified, and what is not (audit P2-16, 2026-12-03)
+
+| Item | Status |
+|---|---|
+| CPU API image, web image | Built and run in the build sandbox (real Chatterbox Nano); built in CI (`docker` job) |
+| GPU API image (`Dockerfile.api`) | Image **builds** in CI. GPU inference **NOT tested** (no GPU here) |
+| Urdu image (`Dockerfile.urdu`) | Built and run in the sandbox with the real OmniVoice model; built in CI |
+| `install.sh` on Linux | Run end to end in a CPU-only container with Docker already present |
+| `install.sh` installing Docker itself | **NOT tested** — the pinned script's checksum is verified, the install step was never run here |
+| `install.ps1` (Windows) | Parsed and run with `-DryRun` in PowerShell 7 on Linux with a stub `docker`. **NOT run on Windows** |
+| Live call | WebSocket `/v1/tts/stream` run in the sandbox with real Nano. **No real phone line, no Xplogent, no GPU latency** |
+| Watermark | Measured for Nano and Urdu (see Safety rules). Turbo **unverified** |
+| Voice quality | The blind test (Gate 1) has **NOT been run** — needs the owner's recordings and listeners (`docs/BENCHMARK-500M-BLIND-TEST.md`) |
+
 ## Quick start — one click
 
 ```bash

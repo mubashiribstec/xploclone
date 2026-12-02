@@ -2,6 +2,55 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Audit fix-and-improve round (2026-12-03, Claude Code, branch `claude/new-session-3q4bjv`, NOT merged)
+
+Input: `CLAUDE-XPLOCLONE-FIX-AND-IMPROVE-PROMPT-2026-12-03.md` + voice-cloning
+skill v3.0.0. Each finding was checked against the code at `main` (`25ad0ff`)
+first. Real models were used for every audio claim (Chatterbox Nano and
+OmniVoice on CPU, synthetic flite voices — never the owner's voice, never the
+AUD-20261023 files).
+
+| Finding | Result | Commit |
+|---|---|---|
+| P0-1 Urdu unwatermarked, mislabelled | Confirmed. Urdu marked with PerTh after synthesis; per-engine labels; PerTh survival measured on real Nano + OmniVoice output: 1.0 after 16 kHz, 8 kHz μ-law, MP3 128k/64k; 0.0 on an unmarked control. Turbo stays `perth-unverified` | `c4d8691` |
+| P0-2 AGPL code in MIT repo | Confirmed (premise false: the repo is public). NOTICE now lists VoiceStudio + OmniVoice; options a/b/c/d for the owner. **Owner decision** | `e992ab2` |
+| P1-1 Gate never run | Confirmed. Made runnable: clip generator, blind-sheet builder, scorer, accent arm; checklist. Not run (needs owner + listeners) | `ab6f1f7` |
+| P1-2 Nano unpinned when env empty | Confirmed; empty = pinned; CI test | `bc90675` |
+| P1-3 Windows installer | Confirmed; full port of install.sh; tested in PowerShell 7 on Linux only | `faa67bb` |
+| P1-4 Static web session | Confirmed; random per-login sessions in a server-side store, logout revokes | `e431784` |
+| P1-5 CI claims | Confirmed; gitleaks, docker builds, npm audit added. The first docker run found `Dockerfile.api` had never built — fixed | `1854098`, `ef06395` |
+| P1-6 No fallback engine | Confirmed; Qwen3-TTS 1.7B spike run on CPU (`docs/QWEN3-TTS-SPIKE-2026-12-03.md`). **Owner decision** | `bc76c05` |
+| P1-7 Urdu blocks English | Confirmed; separate slots | `da1fe7f` |
+| P1-8 Truncated 200 stream | Confirmed; chunked stream aborted (no final chunk) on failure, contract in API.md; real-uvicorn test | `784053f` |
+| P1-9 Transcript in history | Confirmed (`df599a63`). History hygiene check in CI; purge **owner decision** | `1854098` |
+| P2 (18 items) | See below | `7125ad1`, `49296b1`, `58d3605`, `8e355ab`, `01998b9`, this commit |
+| Improvements 1–5 | Accent arm (`ab6f1f7`); acoustic_profile octave-error fix, script gaps, Urdu glosses, E4 options (`163e4ac`) | |
+
+P2 notes: engine labels, release guard, bounded limiter, CPU wait default
+in config (not only Compose), Urdu shared token, uv by digest, Docker
+install script pinned + SHA-256, licence code-pin test, stale docs, known
+limits section (AUD guard by name only, upload caps, per-IP limit behind the
+web proxy — documented, not changed), README verification table, Urdu
+measurement script (`scripts/benchmark/urdu_measure.py`).
+
+Bugs found while testing (not in the audit):
+- Web uploads over 10 MB were silently truncated (a 160 s WAV stored as
+  108.9 s): `next.config.ts` was missing from the web runtime image, so the
+  proxy's 10 MB default applied. Fixed (`49296b1`); owners must rebuild.
+- `generate_clips.py` read response headers case-sensitively: the cache
+  guard and watermark label were silently empty. Fixed.
+- `acoustic_profile.py` autocorr fallback: octave errors (F0 SD 6.98 st vs
+  pyin 1.35 on the same file). Fixed (`163e4ac`).
+- Both English recording scripts had "herb" reversed (US keeps the h / GB
+  drops it). Fixed.
+
+Re-measured this round (4-core sandbox, synthetic voices): Urdu 1.5 s in
+41.5 s and 3.4 s in 45.1 s (14 s reference, 16 steps), similarity 0.62 /
+0.76, peak RSS 5.5 GB. Qwen3-TTS 1.7B: RTF 5.9 / 6.6, 10.2 GB RAM.
+
+Still unverified: GPU inference and Turbo watermark, Windows installer on
+Windows, Docker auto-install, real phone line, the blind test itself.
+
 ## Recordings, library, takes (2026-12-02, Claude Code)
 
 Owner request: keep generated audio; let the audio improve; improve the

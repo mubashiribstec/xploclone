@@ -35,7 +35,8 @@ service. There is no password reset by email.
    or load a sample (Greeting, Recruitment call, Long-form test).
    Copy text and Clear text both work.
 4. Generate. You get an audio player, file size, latency, preset and
-   watermark status, plus Download WAV and Re-generate buttons.
+   watermark status, plus Download WAV, "Another take" (a new generation)
+   and a rating.
 5. History (last 50, in your browser only) is listed under the form.
    Each entry has Load (puts its full text, voice and preset back into
    the form) and Delete. Clear history asks you to click again to
@@ -57,7 +58,7 @@ human — in this order:
    monotone clone. Record with natural range: neutral, warm, firm,
    questioning — conversational, not acted drama. Vary pace and
    emphasis; do not over-enunciate. See `docs/recording-scripts/`
-   section H. The engine reads only the clearest 15 s, so upload several
+   sections G and J. The engine reads only the clearest 15 s, so upload several
    short, clean recordings and let it pick (Voices page). The full
    20-minute set is for the future fine-tuning step.
 2. **The preset.** Start with **Natural** (the recommended default).
@@ -155,5 +156,7 @@ is actually running — CPU mode must say `engine: nano`,
 - Urdu is experimental (optional engine, slow on CPU, not yet blind-tested).
 - No fine-tuning on your voice yet (needs a GPU and the 20-minute set).
 - No dubbing, no voice changer, no MP3 output (WAV / PCM16 only).
-- No live-call streaming — that is Phase 3 (WebSocket, Xplogent).
+- No live calls from the UI. The phone-line WebSocket (`/v1/tts/stream`,
+  8 kHz μ-law, English) exists in the API for integrations; a real phone
+  line and Xplogent are Phase 3 and NOT tested.
 - No user accounts, no billing, no public signup.

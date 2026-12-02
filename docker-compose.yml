@@ -34,11 +34,8 @@ services:
       # Library of generated audio (Library page): kept across restarts.
       XPLOCLONE_LIBRARY_DIR: /app/data/library
     volumes:
-      # Host path for reference clips — set in .env or edit here.
-      # Leave commented out until recordings exist; the API then reports
-      # voices as "unavailable" (correct behaviour, not a bug).
-      # - ${XPLOCLONE_REF_HOST_DIR:-./api/reference}:/app/api/reference:ro
-      # Read-write since 2026-12-02: the owner can upload a recording of
+      # Reference recordings (git-ignored host folder). Read-write since
+      # 2026-12-02 (the old read-only mount is gone): the owner can upload a recording of
       # their own voice in the web UI (Voices page). install.sh gives this
       # folder to the container's user (uid 10001).
       - ./api/reference:/app/api/reference
