@@ -28,12 +28,16 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Any
 
+from .reference_library import ClipStore, new_temp_wav
 from .voices import ENGLISH_VOICE_IDS, URDU_VOICE_ID
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # a 10-minute voice note is ~5 MB of opus
 MIN_SECONDS = 5.0
-MAX_SECONDS = 600.0
+# Chatterbox only uses the best 15 s of a reference (api/reference_library.py),
+# so very long clips only cost disk: 5 minutes is plenty.
+MAX_SECONDS = 300.0
 # Urdu (OmniVoice): the clip is used whole with its transcript — OmniVoice
 # only trims clips when it has no transcript, and then needs a 1.6 GB ASR
 # model. 5-20 s keeps the clip and the typed transcript in step.
@@ -111,12 +115,15 @@ def replace_reference(
     data: bytes,
     transcript: str = "",
     urdu_enabled: bool = False,
-) -> float:
-    """Convert ``data`` and atomically install it as ``<voice_id>.wav``.
+    original_name: str = "",
+) -> dict[str, Any]:
+    """Convert ``data`` and ADD it as a recording of ``voice_id``.
 
-    Urdu also needs ``transcript`` (what is said in the clip, any language),
-    stored next to it as ``mubashir-ur.txt``. Returns the clip duration in
-    seconds. Blocking (runs ffmpeg) — call it off the event loop. Raises
+    Since 2026-12-02 a voice keeps several recordings; the active reference
+    (``<voice_id>.wav``) is rebuilt from the best material across all of
+    them (api/reference_library.py). Urdu also needs ``transcript`` (what is
+    said in the clip, any language). Returns the new clip, all clips and the
+    selection. Blocking (runs ffmpeg) — call it off the event loop. Raises
     ``UploadRejected`` on any refusal.
     """
     check_voice(voice_id, urdu_enabled)
@@ -139,15 +146,12 @@ def replace_reference(
         )
     ffmpeg, ffprobe = _ffmpeg_paths()
     ref_dir.mkdir(parents=True, exist_ok=True)
-    final = ref_dir / f"{voice_id}.wav"
     with tempfile.TemporaryDirectory(prefix="xploclone-upload-") as tmp:
         src = Path(tmp) / "input"
         src.write_bytes(data)
-        # Converted file is written inside ref_dir (same filesystem) so the
-        # final os.replace is atomic.
-        fd, partial_name = tempfile.mkstemp(prefix=f".{voice_id}.", suffix=".wav", dir=ref_dir)
-        os.close(fd)
-        partial = Path(partial_name)
+        # Converted inside the voice's clip folder (same filesystem), so the
+        # move into the store is atomic.
+        partial = new_temp_wav(ref_dir, voice_id)
         try:
             result = subprocess.run(
                 [
@@ -184,16 +188,11 @@ def replace_reference(
                     f"For Urdu use a clip of 5-{MAX_URDU_SECONDS:.0f} s (this one is "
                     f"{seconds:.1f} s). Cut a short part and type exactly what is said in it.",
                 )
-            partial.chmod(0o644)
-            if is_urdu:
-                text_tmp = ref_dir / f".{voice_id}.txt.tmp"
-                text_tmp.write_text(transcript + "\n", encoding="utf-8")
-                text_tmp.chmod(0o644)
-                os.replace(partial, final)
-                os.replace(text_tmp, ref_dir / f"{voice_id}.txt")
-            else:
-                os.replace(partial, final)
-            return seconds
+            try:
+                stored = ClipStore(ref_dir).add(voice_id, partial, original_name, transcript)
+            except ValueError as exc:  # too many clips
+                raise UploadRejected(409, "too_many_clips", str(exc)) from exc
+            return {"duration_s": round(seconds, 1), **stored}
         except subprocess.TimeoutExpired as exc:
             raise UploadRejected(400, "not_audio", "Converting the recording timed out.") from exc
         finally:

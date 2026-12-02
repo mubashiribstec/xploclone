@@ -23,6 +23,11 @@ pytestmark = pytest.mark.skipif(
 OWN = {**AUTH, "X-Own-Voice-Confirmed": "true", "Content-Type": "audio/ogg"}
 
 
+def _files(ref_dir: Path) -> list[str]:
+    """Every file under the reference folder (relative), temp files included."""
+    return sorted(str(p.relative_to(ref_dir)) for p in ref_dir.rglob("*") if p.is_file())
+
+
 def _tone(tmp_path: Path, seconds: float, name: str = "note.opus") -> bytes:
     out = tmp_path / name
     subprocess.run(
@@ -54,7 +59,15 @@ def test_upload_converts_and_installs(client, ref_dir, tmp_path) -> None:
     info = sf.info(str(ref_dir / "mubashir-en-us.wav"))
     assert (info.samplerate, info.channels, info.subtype) == (48000, 1, "PCM_16")
     assert AUDIO_CACHE.get("stale-entry") is None  # old-clip audio is never served
-    assert sorted(p.name for p in ref_dir.iterdir()) == ["mubashir-en-us.wav"]
+    clip_id = r.json()["clip"]["id"]
+    assert _files(ref_dir) == sorted(
+        [
+            f"mubashir-en-us/clips/{clip_id}.json",
+            f"mubashir-en-us/clips/{clip_id}.wav",
+            "mubashir-en-us/selection.json",
+            "mubashir-en-us.wav",
+        ]
+    )  # no temp files left behind
 
 
 def test_upload_requires_own_voice_confirmation(client, ref_dir, tmp_path) -> None:
@@ -102,7 +115,7 @@ def test_upload_not_audio_leaves_nothing_behind(client, ref_dir) -> None:
     r = client.put("/v1/voices/mubashir-en-us/reference", content=b"not audio" * 100, headers=OWN)
     assert r.status_code == 400
     assert r.json()["detail"]["code"] == "not_audio"
-    assert list(ref_dir.iterdir()) == []  # no partial file left
+    assert _files(ref_dir) == []  # no partial file left
 
 
 def test_too_short_upload_keeps_the_existing_clip(client, ref_dir, tmp_path) -> None:
@@ -114,7 +127,7 @@ def test_too_short_upload_keeps_the_existing_clip(client, ref_dir, tmp_path) -> 
     assert r.status_code == 400
     assert r.json()["detail"]["code"] == "too_short"
     assert (ref_dir / "mubashir-en-us.wav").read_bytes() == before  # atomic: untouched
-    assert sorted(p.name for p in ref_dir.iterdir()) == ["mubashir-en-us.wav"]
+    assert len([f for f in _files(ref_dir) if f.endswith(".json") and "clips/" in f]) == 1
 
 
 def test_upload_too_large(client, ref_dir, monkeypatch) -> None:

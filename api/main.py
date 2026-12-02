@@ -54,6 +54,7 @@ from .prosody import (
     resolve_prosody,
 )
 from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, RateLimiter
+from .reference_library import ClipStore
 from .reference_upload import (
     MAX_UPLOAD_BYTES,
     UploadRejected,
@@ -261,40 +262,115 @@ async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
                     413, "too_large", f"Recording is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
                 )
             chunks.append(part)
-        seconds = await asyncio.to_thread(
+        result = await asyncio.to_thread(
             replace_reference,
             REGISTRY.ref_dir,
             voice_id,
             b"".join(chunks),
             unquote(request.headers.get("x-reference-transcript", "")),
             REGISTRY.urdu.configured,
+            unquote(request.headers.get("x-upload-filename", "")),
         )
     except UploadRejected as exc:
         METRICS.record(voice_id, str(exc.status), 0.0, error_code=exc.code)
         return JSONResponse(
             status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
         )
-    # Audio cached from the OLD clip must never be served for the new one.
-    # (The telephony greeting cache keys on the clip's size/mtime already.)
-    AUDIO_CACHE.clear()
-    REGISTRY._ref_stat_cache.pop(voice_id, None)
+    _reference_changed(voice_id)
     logger.info(
-        "reference replaced",
+        "reference clip added",
         extra={
             "fields": {
                 "voice_id": voice_id,
-                "duration_s": round(seconds, 1),
+                "duration_s": result["duration_s"],
+                "clips": len(result["clips"]),
                 "latency_ms": round((time.monotonic() - started) * 1000.0, 1),
             }
         },
     )
-    return JSONResponse(
-        content={
-            "voice_id": voice_id,
-            "duration_s": round(seconds, 1),
-            "status": REGISTRY.status(voice_id),
-        }
+    return JSONResponse(content={**result, "status": REGISTRY.status(voice_id)})
+
+
+def _reference_changed(voice_id: str) -> None:
+    # Audio cached from the OLD reference must never be served for the new
+    # one. (The telephony greeting cache keys on the clip's size/mtime.)
+    AUDIO_CACHE.clear()
+    REGISTRY._ref_stat_cache.pop(voice_id, None)
+
+
+def _clip_voice_or_error(voice_id: str, request: Request) -> JSONResponse | None:
+    """Auth + voice check shared by the clip endpoints (None = OK)."""
+    try:
+        check_voice(voice_id, REGISTRY.urdu.configured)
+    except UploadRejected as exc:
+        return JSONResponse(
+            status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
+        )
+    require_api_key(request)
+    return None
+
+
+@app.get("/v1/voices/{voice_id}/clips")
+async def list_clips(voice_id: str, request: Request) -> JSONResponse:
+    """The owner's recordings for a voice, their scores, and what is active."""
+    if (err := _clip_voice_or_error(voice_id, request)) is not None:
+        return err
+    data = await asyncio.to_thread(ClipStore(REGISTRY.ref_dir).list, voice_id)
+    return JSONResponse(content={**data, "status": REGISTRY.status(voice_id)})
+
+
+@app.delete("/v1/voices/{voice_id}/clips/{clip_id}")
+async def delete_clip(voice_id: str, clip_id: str, request: Request) -> JSONResponse:
+    if (err := _clip_voice_or_error(voice_id, request)) is not None:
+        return err
+    try:
+        data = await asyncio.to_thread(ClipStore(REGISTRY.ref_dir).delete, voice_id, clip_id)
+    except KeyError:
+        return JSONResponse(
+            status_code=404, content={"detail": {"code": "no_clip", "message": "No such clip."}}
+        )
+    _reference_changed(voice_id)
+    return JSONResponse(content={**data, "status": REGISTRY.status(voice_id)})
+
+
+class SelectionRequest(BaseModel):
+    mode: str = Field(..., pattern="^(auto|pinned)$")
+    clip_id: str | None = Field(None, max_length=32)
+
+
+@app.post("/v1/voices/{voice_id}/selection")
+async def set_selection(voice_id: str, body: SelectionRequest, request: Request) -> JSONResponse:
+    """auto = best material across all clips; pinned = always this clip."""
+    if (err := _clip_voice_or_error(voice_id, request)) is not None:
+        return err
+    try:
+        data = await asyncio.to_thread(
+            ClipStore(REGISTRY.ref_dir).select, voice_id, body.mode, body.clip_id
+        )
+    except KeyError:
+        return JSONResponse(
+            status_code=404, content={"detail": {"code": "no_clip", "message": "No such clip."}}
+        )
+    _reference_changed(voice_id)
+    return JSONResponse(content={**data, "status": REGISTRY.status(voice_id)})
+
+
+@app.get("/v1/voices/{voice_id}/clips/{clip_id}/audio")
+async def clip_audio(voice_id: str, clip_id: str, request: Request) -> Response:
+    """Listen to an uploaded recording (``active`` = the reference in use)."""
+    if (err := _clip_voice_or_error(voice_id, request)) is not None:
+        return err
+    store = ClipStore(REGISTRY.ref_dir)
+    path = (
+        store.active_path(voice_id)
+        if clip_id == "active"
+        else store.clip_audio_path(voice_id, clip_id)
     )
+    if path is None or not path.is_file():
+        return JSONResponse(
+            status_code=404, content={"detail": {"code": "no_clip", "message": "No such clip."}}
+        )
+    return Response(content=await asyncio.to_thread(path.read_bytes), media_type="audio/wav")
 
 
 @app.post("/v1/tts")

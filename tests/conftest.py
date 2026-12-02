@@ -55,3 +55,15 @@ def client(monkeypatch):  # type: ignore[no-untyped-def]
     monkeypatch.setattr(REGISTRY, "has_reference", lambda voice_id: voice_id != "mubashir-ur")
     with TestClient(app) as test_client:
         yield test_client
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():  # type: ignore[no-untyped-def]
+    """Each test starts with empty rate-limit buckets. The limiters are
+    process-wide (60 req/min per key); with enough tests in one minute, later
+    tests got 429 from earlier tests' requests (2026-12-02)."""
+    import api.main as main
+
+    main.rate_limiter._hits.clear()
+    main.ip_limiter._hits.clear()
+    yield
