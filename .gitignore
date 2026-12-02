@@ -11,10 +11,9 @@
 *.ogg
 *.pt
 *.safetensors
-api/reference/*.wav
-api/reference/*.mp3
-api/reference/*.pt
-api/reference/*.safetensors
+# Everything in api/reference/ is private (voice clips, Urdu transcript,
+# uploads) — only the README and .gitkeep are tracked. A test enforces it.
+api/reference/*
 !api/reference/.gitkeep
 !api/reference/README.md
 
