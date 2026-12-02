@@ -114,3 +114,35 @@ def test_client_gone_stops_between_chunks_and_frees_the_slot(client, monkeypatch
     assert (
         main.AUDIO_CACHE.get(main.AudioCache.key("mubashir-en-us", LONG, "wav", "")) is None
     )  # partial audio never cached
+
+
+def test_a_long_urdu_job_does_not_block_english(client, monkeypatch) -> None:
+    """Audit P1-7: Urdu and English have separate synthesis slots."""
+    import api.main as main
+    from api.engine import SynthesisResult
+
+    main.AUDIO_CACHE.clear()
+    finished: dict[str, float] = {}
+
+    def synth(voice_id, chunks, prosody=None):  # type: ignore[no-untyped-def]
+        time.sleep(1.5 if voice_id == "mubashir-ur" else 0.1)  # Urdu is slow on CPU
+        return SynthesisResult(pcm16=sine_pcm16(0.1), chunks=len(chunks))
+
+    monkeypatch.setattr(REGISTRY, "synthesize", synth)
+    monkeypatch.setattr(REGISTRY, "ensure_loaded", lambda voice_id: None)
+    started = time.monotonic()
+
+    def post(voice: str, text: str) -> None:
+        r = client.post("/v1/tts", json={"voice_id": voice, "text": text}, headers=AUTH)
+        assert r.status_code == 200, r.text
+        finished[voice] = time.monotonic() - started
+
+    urdu = threading.Thread(target=post, args=("mubashir-ur", "سلام دوستو"))
+    urdu.start()
+    time.sleep(0.2)  # the Urdu job now holds its slot
+    post("mubashir-en-us", "English should not wait for Urdu.")
+    urdu.join()
+    assert finished["mubashir-en-us"] < finished["mubashir-ur"]
+    assert finished["mubashir-en-us"] < 1.0
+    health = client.get("/health").json()["synthesis"]
+    assert set(health) == {"english", "urdu"}

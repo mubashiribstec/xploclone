@@ -104,6 +104,15 @@ class SynthesisQueue:
 #: synthesise at the same time and break the invariant; two rate
 #: limiters would give one key 60 req/min on each surface.
 RATE_LIMITER = RateLimiter(per_min=SETTINGS.rate_limit_per_min)
+#: The ENGLISH slot (Chatterbox). Name kept for compatibility.
 SYNTHESIS_QUEUE = SynthesisQueue(
+    max_waiters=SETTINGS.queue_max, timeout_s=float(SETTINGS.request_timeout_s)
+)
+#: The URDU slot (audit P1-7, 2026-12-03). Urdu runs in its own container
+#: (OmniVoice), so it gets its own slot: one long Urdu job (RTF ~10 on CPU)
+#: used to hold the only slot and make English requests fail with
+#: engine_busy. On a CPU host both engines still share the cores — they run
+#: side by side more slowly instead of one failing.
+URDU_QUEUE = SynthesisQueue(
     max_waiters=SETTINGS.queue_max, timeout_s=float(SETTINGS.request_timeout_s)
 )

@@ -64,7 +64,7 @@ from .engine import REGISTRY, EngineUnavailable
 from .logging_config import logger
 from .metrics import METRICS
 from .prosody import ProsodySettings, resolve_prosody
-from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE
+from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, URDU_QUEUE
 from .telephony_audio import FRAME_BYTES, PHONE_SAMPLE_RATE, ULAW_SILENCE
 from .telephony_session import render_ulaw
 from .text_pipeline import prepare_text
@@ -196,7 +196,8 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             {"type": "error", "code": "empty_text", "detail": "Text is empty after normalisation."}
         )
         return
-    acquired = await SYNTHESIS_QUEUE.acquire(f"{voice_id} (stream, {len(text)} chars)")
+    slot = URDU_QUEUE if voice_id == "mubashir-ur" else SYNTHESIS_QUEUE  # audit P1-7
+    acquired = await slot.acquire(f"{voice_id} (stream, {len(text)} chars)")
     if not acquired:
         latency_ms = (time.perf_counter() - t0) * 1000.0
         METRICS.record(voice_id, "503", latency_ms, error_code="engine_busy")
@@ -204,7 +205,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             {
                 "type": "error",
                 "code": "engine_busy",
-                "detail": SYNTHESIS_QUEUE.busy_message(),
+                "detail": slot.busy_message(),
                 "retry_after": 5,
             }
         )
@@ -357,7 +358,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             }
         )
     finally:
-        SYNTHESIS_QUEUE.release()
+        slot.release()
 
 
 @router.websocket("/v1/tts/stream")

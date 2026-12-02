@@ -13,7 +13,8 @@ type Health = {
   chatterbox_revision_resolved?: string | null;
   engines?: Record<string, string>;
   voices?: Record<string, string>;
-  synthesis?: { busy: boolean; running: string | null; running_s: number; waiting: number };
+  // One synthesis slot per engine (audit P1-7): Urdu no longer blocks English.
+  synthesis?: Record<"english" | "urdu", { busy: boolean; running: string | null; running_s: number; waiting: number }>;
 };
 
 // Health page: live API /health via the /api/health proxy, with a
@@ -54,15 +55,17 @@ export default function HealthPage() {
         { label: "Version", value: health.version ?? "—" },
         { label: "Device", value: health.device ?? "—" },
         { label: "Engine", value: health.engine ?? "—" },
-        {
-          // The single synthesis slot: what is generating right now.
-          label: "Synthesis",
-          value: health.synthesis?.busy
-            ? `${health.synthesis.running} · ${Math.round(health.synthesis.running_s)} s` +
-              (health.synthesis.waiting ? ` · ${health.synthesis.waiting} waiting` : "")
-            : "idle",
-          tone: health.synthesis?.busy ? "amber" : "green",
-        },
+        ...(["english", "urdu"] as const).map((k) => {
+          const slot = health.synthesis?.[k];
+          return {
+            label: `Synthesis ${k}`,
+            value: slot?.busy
+              ? `${slot.running} · ${Math.round(slot.running_s)} s` +
+                (slot.waiting ? ` · ${slot.waiting} waiting` : "")
+              : "idle",
+            tone: (slot?.busy ? "amber" : "green") as "amber" | "green",
+          };
+        }),
         { label: "Chatterbox revision (pinned)", value: health.chatterbox_revision ?? "—" },
         { label: "Chatterbox revision (loaded)", value: health.chatterbox_revision_resolved ?? "not loaded" },
         ...Object.entries(health.engines ?? {}).map(([k, v]) => ({ label: `Engine ${k}`, value: v })),
