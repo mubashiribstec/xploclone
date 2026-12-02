@@ -45,7 +45,6 @@ from .config import SETTINGS
 from .engine import REGISTRY, EngineUnavailable
 from .logging_config import logger
 from .metrics import METRICS
-from .normalize import apply_tag_policy, humanize_text, normalize_text
 from .prosody import (
     TURBO_CFG_EFFECTIVE,
     TURBO_EXAGGERATION_EFFECTIVE,
@@ -61,6 +60,7 @@ from .reference_upload import (
     replace_reference,
 )
 from .telephony_stream import router as telephony_stream_router
+from .text_pipeline import prepare_text
 from .voices import ENGLISH_VOICE_IDS, VOICES, get_voice
 
 
@@ -371,7 +371,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     # rest), then normalisation (numbers/dates/postcodes), then
     # humanize (line breaks -> sentence breaks, long sentences split).
     # humanize only inserts punctuation breaks; the words are unchanged.
-    text = humanize_text(normalize_text(apply_tag_policy(payload.text, allow_tags=True)))
+    text = prepare_text(payload.text, voice.language)
     if not text:
         raise HTTPException(
             status_code=400,

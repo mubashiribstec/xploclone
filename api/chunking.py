@@ -13,8 +13,15 @@ import re
 
 # Split on . ! ? + space regardless of the next sentence's case (m4):
 # "hello world. this is lowercase." is two sentences, not one.
-_SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Za-z\"'“\(])")
-_CLAUSE_RE = re.compile(r"(?<=[,;:])\s+")
+# Urdu (2026-12-02): also split after the Urdu full stop "۔" (U+06D4) and
+# question mark "؟" (U+061F), and after ! / ? followed by any letter —
+# Urdu script never matched the Latin-only lookahead, so a whole Urdu
+# paragraph used to be one "sentence", hard-split at 400 characters.
+_SENTENCE_RE = re.compile(
+    r"(?<=[.!?])\s+(?=[A-Za-z\"'“\(])|(?<=[۔؟])\s+|(?<=[!?])\s+(?=[\u0600-\u06FF])"
+)
+# Clauses: also the Urdu comma "،" (U+060C) and semicolon "؛" (U+061B).
+_CLAUSE_RE = re.compile(r"(?<=[,;:،؛])\s+")
 
 DEFAULT_MAX_CHUNK_CHARS = 400
 
