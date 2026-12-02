@@ -41,6 +41,11 @@ SAMPLE_RATE = 48_000
 FRAME_S = 0.02
 WINDOW_S = 15.0  # Chatterbox prompt tokens use 15 s; the decoder uses the first 10 s
 MIN_ACTIVE_S = 6.0  # Chatterbox asserts the prompt is longer than 5 s
+# Never trim a short clip below what the voice decoder reads (10 s). Measured
+# 2026-12-02 (synthetic voice, 3 takes each): trimming 4 s of leading noise
+# off a 10.9 s clip left 6.2 s and similarity did NOT improve (0.42 vs 0.46 mean)
+# — the lost length cost more than the noise did.
+KEEP_AT_LEAST_S = 10.0
 STEP_S = 0.5
 MAX_CLIPS = 10
 FADE_S = 0.02
@@ -144,11 +149,22 @@ def best_window(samples: np.ndarray, sr: int) -> tuple[int, int, dict[str, float
     lead = int(2.0 / FRAME_S)  # look up to 2 s ahead for the first word
     min_frames = int(MIN_ACTIVE_S / FRAME_S)
 
-    def snap(nominal: int) -> int:
-        hits = np.flatnonzero(speech[nominal : nominal + lead])
+    def snap(nominal: int, look: int = lead) -> int:
+        hits = np.flatnonzero(speech[nominal : nominal + look])
         return nominal + max(0, int(hits[0]) - 2) if len(hits) else nominal
 
-    candidates = [0] if nf <= win else range(0, nf - win + 1, int(STEP_S / FRAME_S))
+    if nf <= win:
+        # A clip shorter than the window has one candidate: skip leading
+        # non-speech wherever the first word is, but only while at least
+        # KEEP_AT_LEAST_S remain (see the measurement above).
+        keep = int(KEEP_AT_LEAST_S / FRAME_S)
+        start = snap(0, look=max(0, nf - keep)) if nf > keep else 0
+        if nf - start < keep:
+            start = 0
+        score = _score(db[start:], clipped[start:], threshold, noise_db)
+        return start * frame_n, len(samples), score
+
+    candidates = range(0, nf - win + 1, int(STEP_S / FRAME_S))
     best: tuple[int, int, dict[str, float]] | None = None
     for nominal in candidates:
         start = snap(nominal)

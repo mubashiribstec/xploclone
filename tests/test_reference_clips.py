@@ -134,3 +134,22 @@ def test_urdu_transcript_follows_the_chosen_clip(client, ref_dir: Path, monkeypa
     assert (ref_dir / "mubashir-ur.txt").read_text(encoding="utf-8").strip() == "clean words"
     # Urdu uses the whole clip (its transcript must match the audio exactly).
     assert best.json()["clip"]["best_start_s"] == 0.0
+
+
+def _noisy_start(lead_s: float, speech_s: float) -> np.ndarray:
+    # Background noise runs through the whole recording (as in a real room);
+    # the speaker only starts after ``lead_s``.
+    speech = np.concatenate([np.zeros(int(lead_s * SR), dtype=np.float32), _speechlike(speech_s)])
+    noise = (0.02 * np.random.default_rng(4).standard_normal(len(speech))).astype(np.float32)
+    return speech + noise
+
+
+def test_short_clip_skips_leading_noise_when_10s_remain(client, ref_dir: Path) -> None:
+    clip = _upload(client, "mubashir-en-us", _noisy_start(3, 11), "n.wav")
+    assert clip.json()["clip"]["best_start_s"] >= 2.8
+
+
+def test_short_clip_is_not_trimmed_below_10s(client, ref_dir: Path) -> None:
+    """Measured: trimming a 10.9 s clip to 6.2 s did not improve similarity."""
+    clip = _upload(client, "mubashir-en-gb", _noisy_start(4, 7), "n.wav")
+    assert clip.json()["clip"]["best_start_s"] == 0.0
