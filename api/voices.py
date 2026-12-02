@@ -5,9 +5,9 @@ voice, and no user-uploaded voices. Each voice is Mubashir Ali's own voice,
 recorded with written + spoken consent (see docs/CONSENT.md).
 
 - ``mubashir-en-us`` / ``mubashir-en-gb``: Chatterbox Turbo (MIT), committed.
-- ``mubashir-ur``: engine TBD — gated Urdu spike (docs/URDU-SPIKE.md).
-  Until the spike passes and an engine is loaded, this voice reports
-  ``unavailable`` and POST /v1/tts returns 503 ``engine_unavailable``.
+- ``mubashir-ur``: optional OmniVoice engine (docs/URDU-ENGINE.md), experimental.
+  Until that engine is installed, loaded and has a recording, this voice
+  reports ``unavailable`` and POST /v1/tts returns 503 ``engine_unavailable``.
   It is NEVER silently served by the English engine or by a Hindi voice.
 """
 
@@ -46,7 +46,7 @@ VOICES: tuple[Voice, ...] = (
         language="ur",
         accent="PK",
         engine="tbd-urdu-spike",
-        description="Mubashir Ali, Urdu. Engine not committed — see docs/URDU-SPIKE.md.",
+        description="Mubashir Ali, Urdu. Experimental, optional engine (docs/URDU-ENGINE.md).",
     ),
 )
 

@@ -418,9 +418,8 @@ class EngineRegistry:
         if not self.has_reference(voice_id):
             raise EngineUnavailable(
                 voice_id,
-                f"No reference recording for {voice_id} in {self.ref_dir}. "
-                "Record the 20-minute set (docs/recording-scripts/) and place "
-                f"{voice_id}.wav there. Proxy: a 60-second clip unblocks testing.",
+                f"No recording for {voice_id} yet. Upload a recording of your own "
+                "voice on the Voices page (or: install.sh --voice FILE).",
             )
         self.load_english()
         if not self._loaded or self._turbo is None:

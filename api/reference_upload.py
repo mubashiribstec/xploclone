@@ -175,7 +175,7 @@ def replace_reference(
                     400,
                     "too_short",
                     f"Recording is {seconds:.1f} s; at least {MIN_SECONDS:.0f} s of speech is "
-                    "needed (10-60 s of clean speech works best).",
+                    "needed (about 15 s of clean, continuous speech is ideal).",
                 )
             if seconds > MAX_SECONDS:
                 raise UploadRejected(

@@ -124,11 +124,12 @@ returns 503 — correct behaviour.
 
 ## Reference recordings (required for any voice)
 
-Place clips in `api/reference/` (gitignored, never commit them):
-`mubashir-en-us.wav`, `mubashir-en-gb.wav` — 48 kHz, 16-bit, mono WAV.
-Start with a **60-second proxy** per variant to unblock testing, then
-the full 20-minute set. Scripts: `docs/recording-scripts/`.
-After adding clips, restart the API: `docker compose restart api`.
+Upload them in the web UI: **Voices → Upload your recording** (or
+`bash install.sh --voice FILE`). Each voice keeps up to 10 recordings; the
+clearest 15 seconds across all of them are used automatically, because the
+voice engine only reads 15 s. So several short, clean recordings beat one
+long one. No restart is needed. What to say: `docs/recording-scripts/`. (The
+full 20-minute set is for the future fine-tuning step, not needed now.)
 Urdu: **do not** place `mubashir-ur.wav` — the Urdu engine is gated
 (`docs/URDU-SPIKE.md`); the API returns 503 for Urdu until it passes.
 

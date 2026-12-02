@@ -216,10 +216,8 @@ if [ "$URDU" -eq 1 ]; then
     || warn "Urdu needs about 6 GB more disk (${DISK_GB:-?} GB free here)."
 fi
 if [ "$MODE" = "cpu" ]; then
-  API_IMAGE="xploclone-api-cpu:0.1.0"
   COMPOSE_FILES="-f docker-compose.yml -f docker-compose.cpu.yml"
 else
-  API_IMAGE="xploclone-api:0.1.0"
   COMPOSE_FILES="-f docker-compose.yml"
 fi
 
@@ -486,25 +484,22 @@ fi
 
 # --- reference clips ---------------------------------------------------------
 add_voice() { # $1 = source file, $2 = voice id
-  local src dir base out seconds
-  src="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
-  dir="$(dirname "$src")"; base="$(basename "$src")"
-  out="api/reference/$2.wav"
-  log "Converting $base -> $out (48 kHz, mono, 16-bit) with the API image's ffmpeg..."
-  # Runs as root in the container: your file may sit in a private folder
-  # (e.g. /root). The result is then handed to the API's user (10001).
-  $DOCKER run --rm --user 0:0 \
-    -v "$dir:/in:ro" -v "$REPO_DIR/api/reference:/out" \
-    --entrypoint ffmpeg "$API_IMAGE" \
-    -hide_banner -loglevel error -y -i "/in/$base" -ac 1 -ar 48000 -sample_fmt s16 "/out/$2.wav" \
-    || die "ffmpeg could not convert $1"
-  $SUDO chown 10001:10001 "$out"
-  $SUDO chmod 0640 "$out"
-  seconds="$($DOCKER run --rm -v "$REPO_DIR/api/reference:/ref:ro" --entrypoint ffprobe "$API_IMAGE" \
-    -v error -show_entries format=duration -of default=nw=1:nk=1 "/ref/$2.wav" 2>/dev/null | cut -d. -f1)"
-  log "$out ready (${seconds:-?} s)."
-  if [ -n "$seconds" ] && [ "$seconds" -lt 10 ]; then
-    warn "That clip is under 10 s — cloning quality will be poor. 10-60 s of clean speech is better."
+  # Uploaded through the API, exactly like the Voices page: the recording is
+  # added to the voice's recordings and the best one is used automatically
+  # (writing the reference file directly would bypass that and be
+  # overwritten by the next upload in the web UI).
+  local key resp code
+  key="$(grep '^XPLOCLONE_API_KEY=' .env | cut -d= -f2-)"
+  log "Adding $(basename "$1") as a recording for $2..."
+  resp="$(curl -sS -w '\n%{http_code}' -X PUT --max-time 300 \
+    -H "Authorization: Bearer $key" -H "X-Own-Voice-Confirmed: true" \
+    -H "X-Upload-Filename: $(basename "$1")" -H "Content-Type: application/octet-stream" \
+    --data-binary @"$1" "http://127.0.0.1:8000/v1/voices/$2/reference" 2>/dev/null || true)"
+  code="${resp##*$'\n'}"
+  if [ "$code" = "200" ]; then
+    log "Added ($(printf '%s' "$resp" | grep -o '"duration_s": *[0-9.]*' | head -1 | grep -o '[0-9.]*$') s, quality $(printf '%s' "$resp" | grep -o '"quality": *[0-9.]*' | head -1 | grep -o '[0-9.]*$')/100). See and manage it on the Voices page."
+  else
+    warn "Could not add $1 (HTTP ${code:-?}): $(printf '%s' "$resp" | grep -o '"message": *"[^"]*"' | head -1)"
   fi
 }
 [ -z "$VOICE_US" ] || add_voice "$VOICE_US" mubashir-en-us

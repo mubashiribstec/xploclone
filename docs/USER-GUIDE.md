@@ -54,8 +54,9 @@ human — in this order:
    monotone clone. Record with natural range: neutral, warm, firm,
    questioning — conversational, not acted drama. Vary pace and
    emphasis; do not over-enunciate. See `docs/recording-scripts/`
-   section H. A 60-second proxy clip unblocks testing; the full
-   20-minute set is needed for Gate 1.
+   section H. The engine reads only the clearest 15 s, so upload several
+   short, clean recordings and let it pick (Voices page). The full
+   20-minute set is for the future fine-tuning step.
 2. **The preset.** Start with **Natural** (the recommended default).
    Warm is softer/friendlier, Firm is steadier/more formal. Higher
    exaggeration = more human variation, lower CFG = less anchored to
@@ -80,22 +81,48 @@ can score high SIM and still sound wrong.
 
 ## Voices page
 
-Lists the 3 voices as cards with language, accent, engine and status
-(`Ready` / `Unavailable` / `In research`), plus a last-checked time
-and a working Refresh button. Each ready voice has a "Use this voice →"
-button that opens Generate with that voice pre-selected. Urdu's card
-explains it is disabled until the spike passes — there is no dead
-button. There is no way to add a NEW voice here —
-XploClone serves Mubashir Ali's voice only, by design.
+One card per voice (English US, English British, Urdu) with its status
+(`Ready` / `Unavailable` / `Not installed` for Urdu without its engine) and
+"Use this voice →". There is no way to add a NEW voice — only Mubashir
+Ali's own voice, by design.
 
-**Upload your recording** (English US / British cards, since
-2026-12-02): choose a recording of **your own** voice (wav, mp3, m4a,
-opus — e.g. a WhatsApp voice note; 5 s to 10 min, max 25 MB; 10–60 s
-of clean speech works best), tick "This recording is my own voice",
-click Upload. The server converts it to 48 kHz mono WAV and the voice
-turns **Ready** at once — no restart. Uploading again replaces it.
-Urdu takes no upload (no engine yet), and the `AUD-20261023` files
-(other people) are refused.
+**Your recordings (several per voice).** Upload a recording of **your
+own** voice (wav, mp3, m4a, opus — a WhatsApp note works; 5 s to 5 min,
+25 MB), tick "This recording is my own voice", click Upload. Each voice
+keeps up to 10 recordings. Every recording gets a quality score (clean
+speech share, background noise, clipping, long pauses) and the voice
+automatically uses **the clearest 15 seconds across all of them** — the
+English engine only ever reads 15 s, so several short clean recordings beat
+one long one. The green box plays exactly what is in use. "Use this one"
+pins a recording; "Back to automatic" returns to the best one; Delete
+removes it. No restart is needed.
+
+Measured (synthetic test voice, 3 takes each): adding a clean recording to
+a noisy one raised similarity from 0.46 to 0.56 on average. Tips: quiet
+room, phone 30 cm away, your normal voice, start speaking right away.
+
+**Urdu** (with the Urdu engine installed): each recording is 5–20 s and
+needs the exact words you say in it (any language). The best whole
+recording is used, because its words must match the audio.
+
+The `AUD-20261023` recordings (other people) are always refused.
+
+## Library page
+
+Every new generation is kept on your server (a Docker volume, up to 1 GB by
+default — oldest first, liked ones last). Each entry shows the text, voice,
+preset, take number and date, with a player, **Download WAV**,
+👍 "Sounds like me" / 👎 "Not like me" and Delete. "What you liked most so
+far" shows the preset you rated best per voice. Nothing is lost when you
+reload the page or restart the server.
+
+## Takes: getting a better result
+
+On **Generate**, after a result: **Another take (2)** makes the same text
+again — the engines sample, so each take sounds a little different (also
+measured for Urdu). Keep the take you like and rate it; every take is in the
+Library. Clicking Generate again with the same text, voice and preset returns
+the same audio from the cache (instantly) — use Another take for a new one.
 
 ## API keys page
 
@@ -120,9 +147,10 @@ is actually running — CPU mode must say `engine: nano`,
 `device: cpu`. If it says Turbo on a CPU-only machine, your
 `.env` still says `XPLOCLONE_DEVICE=cuda` — fix it and restart.
 
-## What the UI cannot do (Phase 1)
+## What the UI cannot do yet
 
-- No Urdu generation, no dubbing, no voice changer, no MP3 output
-  (WAV / PCM16 only via the API).
+- Urdu is experimental (optional engine, slow on CPU, not yet blind-tested).
+- No fine-tuning on your voice yet (needs a GPU and the 20-minute set).
+- No dubbing, no voice changer, no MP3 output (WAV / PCM16 only).
 - No live-call streaming — that is Phase 3 (WebSocket, Xplogent).
 - No user accounts, no billing, no public signup.

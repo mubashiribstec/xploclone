@@ -324,7 +324,7 @@ export default function VoicesPage() {
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Voices</h1>
           <p className="mt-1 text-sm text-zinc-600">
             Only Mubashir Ali&apos;s voice, in three variants at most. No other voice can be
-            added — you can only upload your own recording for the English voices.
+            added — you can only upload recordings of your own voice.
           </p>
         </div>
         <button

@@ -33,9 +33,10 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 
 - [ ] **Reference quality:** recorded with natural range (neutral,
   warm, firm, questioning — `docs/recording-scripts/` §G), not a
-  monotone clean read. 60-second proxy clip unblocks testing;
-  20-minute set needed for Gate 1. His clone trains only on his
-  own recordings.
+  monotone clean read. Zero-shot cloning reads only the clearest 15 s
+  (several recordings can be uploaded; the best is used); the 20-minute
+  set is for the future fine-tuning step. His clone uses only his own
+  recordings.
 - [ ] **Preset:** start from `natural` (exaggeration 0.7 / CFG 0.3).
   Change one knob at a time, re-listen to the SAME script.
   (Turbo ignores exaggeration/CFG — presets work through

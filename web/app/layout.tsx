@@ -24,7 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <footer className="border-t border-zinc-200 bg-white">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-zinc-500">
               <span>
-                XploClone v0.1.0 · Phase 1 English MVP · Chatterbox Turbo · single-owner admin
+                XploClone v0.1.0 · Chatterbox (English) · OmniVoice (Urdu, optional) · single-owner admin
               </span>
               <span>Mubashir Ali&apos;s voice only — no other voice can be added here.</span>
             </div>

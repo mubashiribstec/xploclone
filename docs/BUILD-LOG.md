@@ -2,6 +2,34 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Recordings, library, takes (2026-12-02, Claude Code)
+
+Owner request: keep generated audio; let the audio improve; improve the
+given audio by uploading several recordings; fix other issues.
+
+Fact that shaped it (pinned chatterbox code): the English engine reads only
+the first 10 s of the reference for the voice and 15 s for its prompt, and
+needs more than 5 s. Longer recordings are ignored beyond 15 s; earlier docs
+saying "10-60 s works best" / "record 20 minutes" for the reference were
+misleading (the 20-minute set is for future fine-tuning).
+
+- Up to 10 recordings per voice, scored; the clearest 15 s window across all
+  of them is the active reference (Urdu: best whole clip + its transcript).
+  Pin / automatic / delete / listen in the Voices page.
+- Library of generated audio (Docker volume, 1 GB cap), ratings, per-preset
+  likes summary; "Another take" (the old "Re-generate" returned the same
+  cached audio).
+- Measured (Chatterbox Nano, CPU, synthetic voice, ECAPA similarity to a
+  clean recording, 3 takes each): poor recording only 0.44 / 0.43 / 0.51;
+  poor + clean recording (clean chosen automatically) 0.56 / 0.57 / 0.54.
+  Trimming 4 s of leading noise off a 10.9 s clip (6.2 s left) did NOT help
+  (0.35 / 0.39 / 0.51), so short clips are never trimmed below 10 s.
+- Fixed on the way: install.sh --voice wrote the reference file directly
+  (now uploads through the API); stale texts (Urdu "engine not committed",
+  footer "Chatterbox Turbo" in Nano mode, engine error asking to place a
+  file on the server); flag emoji shown as letters on Windows; a flaky
+  library-order test (same-millisecond ids); test-suite rate-limit bleed.
+
 ## One-click CPU install made to work (2026-12-02, Claude Code)
 
 Owner request: one-click install on a CPU-only Linux VM on VMware ESXi.
