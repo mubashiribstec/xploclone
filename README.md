@@ -24,10 +24,13 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 - Recording scripts (`docs/recording-scripts/`), consent template
   (`docs/CONSENT.md`), cost sheet (`docs/COST-SHEET.md`), benchmark
   template (`docs/BENCHMARK.md`), Urdu spike template (`docs/URDU-SPIKE.md`).
-- CPU-only CI: lint, format check, type-check, unit tests, secret scan,
-  Docker build check. **The CI file is committed owner-side after merge**
-  (the GitHub App lacks the `workflows` permission) — see
-  `.github/workflows/ci.yml` header. No CI has run on GitHub yet.
+- CPU-only CI (`.github/workflows/ci.yml`, runs on GitHub): ruff lint +
+  format check, mypy, pytest (incl. the model licence gate), web
+  typecheck + unit tests + build + `npm audit`, shellcheck, Compose
+  config check, gitleaks over the full history, a history check for
+  voice recordings, and a `docker build` of all four Dockerfiles
+  (built, never run — no model is downloaded in CI). Real-engine checks
+  are manual and logged in `docs/BUILD-LOG.md`.
 - MIT `LICENSE` + third-party `NOTICE.md` at the repo root.
 
 ## Human-voice checklist (does it sound like him, not like AI?)
