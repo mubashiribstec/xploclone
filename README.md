@@ -75,8 +75,8 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 
 Then open **http://localhost:3000/login**. The installer prints the
 web password **once** — save it. Full instructions:
-`docs/INSTALL.md`. Windows: `.\install.ps1` (untested on Windows —
-see `docs/INSTALL.md`). Preflight without installing:
+`docs/INSTALL.md`. Windows: `.\install.ps1` (same options as
+`install.sh`; not yet run on Windows itself — see `docs/INSTALL.md`). Preflight without installing:
 `python3 scripts/doctor.py`.
 
 Without reference recordings the English voices report `unavailable` and

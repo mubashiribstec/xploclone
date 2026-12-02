@@ -58,6 +58,10 @@ jobs:
         run: shellcheck install.sh scripts/ci/*.sh
       - name: install.sh must stay executable
         run: test -x install.sh
+      - name: install.ps1 parses and dry-runs (PowerShell 7; not Windows itself)
+        run: |
+          pwsh -NoProfile -Command '$e = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("install.ps1", [ref]$null, [ref]$e); if ($e) { $e; exit 1 }'
+          pwsh -NoProfile -File install.ps1 -Mode cpu -DryRun
       - name: Compose files are valid (CPU and Urdu profiles)
         run: |
           docker compose -f docker-compose.yml -f docker-compose.cpu.yml config -q
