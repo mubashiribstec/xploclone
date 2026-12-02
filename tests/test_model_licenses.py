@@ -71,3 +71,27 @@ def test_human_readable_doc_lists_every_model() -> None:
     doc = (ROOT / "docs" / "MODEL-LICENSES.md").read_text(encoding="utf-8")
     for repo in RECORDS:
         assert repo in doc
+
+
+# Code pins (audit P2): the Chatterbox and PerTh source commits must be the
+# same in pyproject.toml, uv.lock and the CPU image, and the licence doc
+# must name those commits. LICENSE at both commits re-read 2026-12-03: MIT.
+CODE_PINS = {
+    "chatterbox": "5de7a54aa4e5e2baadb0182dde554908b48b85c2",
+    "Perth": "ff1c8ac55a976971245cdd53c18d6131ca00d993",
+}
+
+
+@pytest.mark.parametrize("repo", sorted(CODE_PINS))
+def test_code_git_pins_agree_everywhere(repo: str) -> None:
+    commit = CODE_PINS[repo]
+    url = f"github.com/resemble-ai/{repo}.git"
+    lock = (ROOT / "uv.lock").read_text(encoding="utf-8")
+    cpu = (ROOT / "Dockerfile.cpu").read_text(encoding="utf-8")
+    pins = re.findall(re.escape(url) + r"[@?#][^\"\s]*?([0-9a-f]{40})", lock + cpu)
+    assert pins and set(pins) == {commit}, pins
+    if repo == "chatterbox":
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        assert f"{url}@{commit}" in pyproject
+    doc = " ".join((ROOT / "docs" / "MODEL-LICENSES.md").read_text(encoding="utf-8").split())
+    assert f"resemble-ai/{repo}` (`{commit[:7]}`, MIT" in doc

@@ -138,8 +138,10 @@ clearest 15 seconds across all of them are used automatically, because the
 voice engine only reads 15 s. So several short, clean recordings beat one
 long one. No restart is needed. What to say: `docs/recording-scripts/`. (The
 full 20-minute set is for the future fine-tuning step, not needed now.)
-Urdu: **do not** place `mubashir-ur.wav` — the Urdu engine is gated
-(`docs/URDU-SPIKE.md`); the API returns 503 for Urdu until it passes.
+Urdu is experimental and optional: install it with `bash install.sh --urdu`
+(`docs/URDU-ENGINE.md`), then upload a short Urdu recording **with its exact
+transcript** on the Voices page. Without the engine, while it loads, or
+without an Urdu recording, Urdu returns 503 `engine_unavailable`.
 
 ## Updating
 
@@ -161,5 +163,5 @@ docker compose down -v --rmi all  # also remove images (models re-download on ne
 
 See `docs/TROUBLESHOOTING.md`. The common cases: Docker missing,
 GPU not found in Docker, voices "unavailable" (no clips), 401
-(wrong/missing key), 503 `engine_unavailable` (Urdu / no engine),
+(wrong/missing key), 503 `engine_unavailable` (no recording / Urdu not installed),
 slow CPU (expected — Nano on a 2-core VM is slower than real-time).

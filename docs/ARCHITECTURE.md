@@ -21,8 +21,9 @@ no CORS). `config.py` — all settings from the environment, read once
 `XPLOCLONE_TORCH_THREADS`, cache + streaming flags).
 `auth.py` — SHA-256 hashed API key, `hmac.compare_digest`, Bearer.
 `rate_limit.py` — 60 req/min per key (sliding window) + coarse 120/min
-per IP before auth; `SynthesisQueue` — 1 concurrent synthesis, FIFO
-max 10, 30 s timeout → 503 `engine_busy`.
+per IP before auth; `SynthesisQueue` — 1 concurrent synthesis per
+language slot (English, Urdu), FIFO max 10, wait up to 30 s on GPU /
+15 min on CPU (`XPLOCLONE_REQUEST_TIMEOUT_S`) → 503 `engine_busy`.
 `normalize.py` — text normalisation (currency, dates, times, postcodes,
 "St." handling). `chunking.py` — sentence splitting, long sentences
 split at clause/word boundaries, never silently truncated.
@@ -98,13 +99,15 @@ if TTS is down.
 
 ## What is NOT in this architecture (Phases 2–5)
 
-Urdu engine, live-call WebSocket `/v1/tts/stream` (8 kHz μ-law,
-barge-in), LoRA fine-tuning, backup/restore, persistent metrics,
+(Built since: the experimental Urdu engine, `docs/URDU-ENGINE.md`, and
+the live-call WebSocket `/v1/tts/stream`, 8 kHz μ-law, English only,
+`docs/TELEPHONY-PORT-PHASE1.md`.) Still not built: barge-in, Gate 3 on a
+real phone line, LoRA fine-tuning, backup/restore, persistent metrics,
 multi-user accounts. See PLAN-v2 §11.
 
-## Phase 3 — live-call design (not built yet)
+## Phase 3 — live-call design (WebSocket built in Phase 1; rest not built)
 
-WebSocket session per conversation, per-sentence streaming from the
+WebSocket session per conversation (built: `api/telephony_stream.py`), per-sentence streaming from the
 Phase 1 HTTP path, μ-law 8 kHz output at the edge (synthesise at
 native 24 kHz, convert at the edge), barge-in handling, GPU-down
 fallback. Gate 3 runs on a real phone line, not on laptop speakers.
@@ -126,9 +129,31 @@ measured on audio that has been through μ-law (and, at Gate 3,
 through a real phone line); a 24 kHz WAV score does not stand in
 for it.
 
-**Watermark through μ-law: UNVERIFIED.** PerTh watermark survival
-through μ-law is UNVERIFIED — do not claim it works. The build
-reports `perth-unverified` until the generate → transcode to 8 kHz
-μ-law → check PerTh detectable test passes on real GPU output
-(PLAN-v2 §9.1; gap B3). The μ-law transcode path itself does not
-exist yet (gap A5) — it is a Phase 3 prerequisite for this test.
+**Watermark through μ-law.** Measured 2026-12-03 on the CPU path with
+`scripts/benchmark/watermark_survival.py`: PerTh scored 1.0 on real
+Chatterbox Nano and OmniVoice output after the 8 kHz μ-law round trip
+(`api/telephony_audio.py`, the same transcode the WebSocket uses), and
+0.0 on the unwatermarked reference. Turbo on GPU is still NOT measured,
+so Turbo output stays `perth-unverified`. A real phone line (Gate 3) is
+also not measured: the carrier's own codec chain may differ.
+
+## Known limits (audit P2, 2026-12-03 — documented, not changed)
+
+- **Other people's recordings are refused by file NAME only**
+  (`AUD-20261023*`, in the API upload, `install.sh` and `install.ps1`).
+  A renamed copy is not detected: there is no speaker check against the
+  owner's voice. The real guard is the owner uploading only his own voice
+  (`docs/CONSENT.md`).
+- **Upload limits vs the 20-minute recording set.** One upload is at most
+  25 MB and 5 minutes (Urdu: a short clip with its exact transcript); a
+  voice keeps at most 10 recordings. Zero-shot Chatterbox only reads the
+  clearest 15 s across them (`api/reference_library.py`). The 20-minute
+  set in `docs/recording-scripts/` is for a later fine-tune and is NOT
+  uploaded through the web page.
+- **Per-IP limit sees the web container, not the browser.** uvicorn
+  trusts `X-Forwarded-For` only from 127.0.0.1 (its default
+  `forwarded_allow_ips`), and web → API traffic comes from the web
+  container's address, so the 120/min per-IP limit applies to the whole
+  web UI together. The per-key limit (60/min) and the web login limit
+  (10 failed logins/min) are unaffected. Kept on purpose: trusting the
+  header from any address would let a client choose its own IP.

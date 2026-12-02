@@ -11,7 +11,8 @@ Error contract (never silent fallback):
   unknown preset (invalid_preset). 422 out-of-range prosody knob.
 - 401 invalid or missing API key.
 - 429 rate limit exceeded (Retry-After header).
-- 503 engine_unavailable (Urdu, or English engine/reference missing),
+- 503 engine_unavailable (Urdu engine not installed/loading or no Urdu
+  recording, or English engine/reference missing),
   engine_busy (queue full / timeout, Retry-After header),
   auth_not_configured (no key hash set and dev mode off),
   synthesis_failed (unexpected synthesis error — generic message only).
@@ -20,8 +21,9 @@ Synthesis runs off the event loop (M2): ``REGISTRY.synthesize`` is
 blocking GPU work, so it is executed via ``asyncio.to_thread`` — a long
 generation must not stall ``/health`` or other requests.
 
-Live-call WebSocket streaming, fine-tuning, and hardening are NOT in
-this build (Phase 3/4/5) — see README "Not built yet".
+The live-call WebSocket (WS /v1/tts/stream, 8 kHz μ-law, English only)
+is in ``api/telephony_stream.py``. Barge-in / Gate 3, fine-tuning and
+hardening are NOT in this build — see README "Not built yet".
 """
 
 from __future__ import annotations

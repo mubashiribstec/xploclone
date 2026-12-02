@@ -26,9 +26,13 @@ used to generate audio that is sold or served to users. That applies to:
 commercial use without a separate agreement. Always re-read the licence
 file in the repo before shipping — several models split code and weights.
 
-**Current XploClone state (30 Oct 2026):** English engine is Chatterbox
-Turbo 350M (MIT). Urdu engine is **gated / not shipped** — see
-`docs/URDU-SPIKE.md`. No mainstream open cloner in this table supports Urdu
+**Current XploClone state (updated 2026-12-03):** English engine is
+Chatterbox Turbo 350M on GPU / Nano 110M on CPU (MIT code and weights —
+model cards re-read at the pinned revisions on 2026-12-03). Urdu is an
+**optional, experimental** OmniVoice engine whose weights are
+**CC-BY-NC-4.0**: under the licence rule below it is for private use and
+benchmarking only and must be replaced before any commercial use
+(`docs/URDU-ENGINE.md`, `docs/MODEL-LICENSES.md`). No mainstream open cloner in this table supports Urdu
 natively (see §4).
 
 ---
@@ -37,8 +41,8 @@ natively (see §4).
 
 | Model | Licence | Commercial-safe? | VRAM | CPU viable? | Clone sample | Languages / Urdu | Best at | Verdict for XploClone |
 |---|---|---|---|---|---|---|---|---|
-| **Chatterbox Turbo** (Resemble AI, 350M) | MIT (code + weights) | **Yes** | 4–6 GB typical; ~1.5 GB with memory optimisation (vendor-adjacent claim); 2 GB per one listing | Runs, not real-time (RTF ≈ 1.0 on Apple M5 for the ~500M Chatterbox, per tts.swaroop.se shootout) | ~5 s | English only | Low-latency English cloning, paralinguistic tags `[laugh] [cough]`, PerTh watermarking, sub-150 ms first audio (vendor) | **USE — current engine.** Keep as GPU prod engine. |
-| **Chatterbox Nano** (Resemble AI, 110M*) | MIT | **Yes** | Minimal; fits edge/mobile (no official VRAM figure published) | **Yes — 3× real-time on CPU, 8 threads** (vendor claim, Resemble AI Nano page, checked 30 Oct 2026); 10× real-time on GPU | 5–10 s (Resemble blog says 5 s; Nano product page says 10 s+) | English only | CPU / edge / offline file generation; same dataset + tags + cloning as Turbo | **USE — CPU test mode.** The only cloner in this table with a vendor-stated CPU real-time claim. See §2. |
+| **Chatterbox Turbo** (Resemble AI, 350M) | MIT (code + weights; card re-read at pinned rev `749d1c1`, 2026-12-03) | **Yes** | 4–6 GB typical; ~1.5 GB with memory optimisation (vendor-adjacent claim); 2 GB per one listing | Runs, not real-time (RTF ≈ 1.0 on Apple M5 for the ~500M Chatterbox, per tts.swaroop.se shootout) | ~5 s | English only | Low-latency English cloning, paralinguistic tags `[laugh] [cough]`, PerTh watermarking, sub-150 ms first audio (vendor) | **USE — current engine.** Keep as GPU prod engine. |
+| **Chatterbox Nano** (Resemble AI, 110M*) | MIT (card re-read at pinned rev `71ccd1d`, 2026-12-03) | **Yes** | Minimal; fits edge/mobile (no official VRAM figure published) | **Yes — 3× real-time on CPU, 8 threads** (vendor claim, Resemble AI Nano page, checked 30 Oct 2026); 10× real-time on GPU | 5–10 s (Resemble blog says 5 s; Nano product page says 10 s+) | English only | CPU / edge / offline file generation; same dataset + tags + cloning as Turbo | **USE — CPU test mode.** The only cloner in this table with a vendor-stated CPU real-time claim. See §2. |
 | **Chatterbox Multilingual V3** (Resemble AI, 0.5B) | MIT | **Yes** | ~8 GB (community reports; no official figure) | No (Nano is the CPU variant) | ~10 s | 23 languages: ar, da, de, el, en, es, fi, fr, he, **hi**, it, ja, ko, ms, nl, no, pl, pt, ru, sv, sw, tr, zh. **No Urdu.** | Multilingual cloning incl. Hindi + Arabic; cross-lingual cloning (one voice, many languages) | **USE for EN-GB + Hindi-adjacent experiments; NOT the Urdu answer.** Hindi ≠ Urdu (different script, different phoneme inventory). Do not ship Hindi audio as Urdu — forbidden by URDU-SPIKE.md. |
 | **F5-TTS** (SWivid, ~336M base) | Code MIT / **weights CC-BY-NC-4.0** (Emilia training data) | **No — benchmark only** | 2–3 GB FP16 (Spheron, Oct 2026); other guides say 4–6 GB | Not documented; slow (RTF ~2.5 on Apple M5, tts.swaroop.se) | 5–15 s (ref audio + transcript required) | EN, ZH (+ community fine-tunes: FR, DE, ES, IT, JA, RU, FI, AR, HI) | Research-grade clone fidelity, long-form English, low hallucination (E2E variant) | **BENCHMARK only.** Best-sounding open cloner in several 2026 shootouts, but the weights licence blocks shipping. |
 | **OpenF5-TTS** (community retrain of F5-TTS) | Apache-2.0 | **Yes** (per openspeech.dev, licence checked 20 Sep 2026) | **UNVERIFIED** — no VRAM figure found in this pass | **UNVERIFIED** | **UNVERIFIED** (assumed similar to F5-TTS, ~5–15 s — not confirmed) | EN, ZH (assumed; **UNVERIFIED**) | Same flow-matching cloning as F5-TTS, but commercially shippable | **WATCH.** The commercial-safe F5-TTS path. Verify checkpoint, VRAM and quality against Turbo before any adoption. |

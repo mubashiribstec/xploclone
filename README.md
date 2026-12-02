@@ -58,7 +58,7 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 | Item | Phase | Gate / blocker |
 |---|---|---|
 | Urdu engine (`mubashir-ur`) | experimental | Optional OmniVoice container (`install.sh --urdu`, `docs/URDU-ENGINE.md`). Without it — or while it loads, or with no Urdu recording — `mubashir-ur` returns **503 `engine_unavailable`**, never a silent fallback. The blind test (`docs/BENCHMARK.md`) is still to do. |
-| Live-call WebSocket `/v1/tts/stream`, 8 kHz μ-law, barge-in | 3 | Gate 3: real phone line with Xplogent, end-to-end turn p95 < 800 ms, GPU-down fallback tested. |
+| Live-call **Gate 3** (WebSocket `/v1/tts/stream` itself IS built: 8 kHz μ-law, English only — `docs/TELEPHONY-PORT-PHASE1.md`) | 3 | Not yet: barge-in, Xplogent integration, a real phone line, end-to-end turn p95 < 800 ms, GPU-down fallback tested. |
 | LoRA fine-tune per voice | 4 | Only if zero-shot fails Gate 1; must beat zero-shot by ≥ 0.5 MOS or revert. |
 | Backup/restore (tested), hardening, handover audit | 5 | Audit of the built project; all critical issues fixed or recorded. |
 | MP3 output | — | Not in v1. WAV / PCM16 only. Add behind a flag + test if needed. |
@@ -169,14 +169,15 @@ curl -X POST localhost:8000/v1/tts \
 ```
 
 Limits: max 5,000 chars/request, 60 req/min per key, 1 concurrent
-synthesis (FIFO queue max 10, 30 s timeout → 503 `engine_busy`).
+synthesis per language (English and Urdu have separate slots;
+FIFO queue max 10 per engine slot; a request waits up to 30 s on GPU, 15 min on CPU (`XPLOCLONE_REQUEST_TIMEOUT_S`) → 503 `engine_busy`).
 
 ## Repo layout
 
 ```
 api/            FastAPI app (config, voices, auth, rate limit, normalise,
                 chunking, engine adapter, audio, metrics, logging, cache)
-web/            Next.js 16.4.3 admin UI (Generate, Voices, API keys, Health;
+web/            Next.js 16.4.6 admin UI (Generate, Voices, API keys, Health;
                 login-gated, see web/lib/web-auth.ts)
 tests/          Unit tests (no GPU)
 scripts/
@@ -199,7 +200,10 @@ PLAN-v1.md  PLAN-v2.md  AUDIT-v1.md   (plan history — v2 is authoritative)
 
 ## Safety rules (non-negotiable)
 
-- Only Mubashir's voice. No voice-upload endpoint, no other voices.
+- Only Mubashir's voice, no other voices. Recordings are uploaded only for
+  the three fixed voice ids (`PUT /v1/voices/{voice_id}/reference`, API
+  key required; the web Voices page uses it) — there is no way to add a
+  new voice or clone anyone else through the API.
 - Recordings / embeddings are sensitive personal data: encrypted at rest,
   never in this (public) repo, never in logs. New generations ARE stored
   in the server-side Library (Docker volume, 1 GB cap, oldest first);

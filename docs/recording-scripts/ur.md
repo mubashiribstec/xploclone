@@ -28,10 +28,10 @@ if possible, named `ur_001.wav`, `ur_002.wav`, … with a manifest
 take 2 with slightly different emphasis and pacing — to reach 20 minutes.
 Record the actual duration in the manifest; do not guess it.
 
-**Status note:** Urdu is a gated spike (docs/URDU-SPIKE.md). Record
-this set only after the owner confirms the spike is going ahead — the
-recordings are still useful for the spike test (a 60-second proxy clip
-unblocks testing) and for a future fine-tune.
+**Status note (2026-12-03):** Urdu is an optional, experimental engine
+(`docs/URDU-ENGINE.md`; non-commercial weights). The engine clones from
+ONE short clip uploaded with its exact transcript (Voices page); the full
+set below is for the blind test and a future fine-tune.
 
 **Script vs Roman Urdu:** each Urdu sentence is followed by its Roman
 Urdu parallel in brackets, so the same content can test both inputs.
