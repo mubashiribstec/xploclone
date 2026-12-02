@@ -85,10 +85,17 @@ Lists the 3 voices as cards with language, accent, engine and status
 and a working Refresh button. Each ready voice has a "Use this voice →"
 button that opens Generate with that voice pre-selected. Urdu's card
 explains it is disabled until the spike passes — there is no dead
-button. There is no way to add a voice here —
-XploClone serves Mubashir Ali's voice only, by design. Adding a
-voice means recording it and wiring it in code, not clicking a
-button.
+button. There is no way to add a NEW voice here —
+XploClone serves Mubashir Ali's voice only, by design.
+
+**Upload your recording** (English US / British cards, since
+2026-12-02): choose a recording of **your own** voice (wav, mp3, m4a,
+opus — e.g. a WhatsApp voice note; 5 s to 10 min, max 25 MB; 10–60 s
+of clean speech works best), tick "This recording is my own voice",
+click Upload. The server converts it to 48 kHz mono WAV and the voice
+turns **Ready** at once — no restart. Uploading again replaces it.
+Urdu takes no upload (no engine yet), and the `AUD-20261023` files
+(other people) are refused.
 
 ## API keys page
 

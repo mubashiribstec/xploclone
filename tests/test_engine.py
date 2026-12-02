@@ -38,7 +38,9 @@ def test_download_passes_pinned_revision(monkeypatch) -> None:
 
     fake = types.ModuleType("huggingface_hub")
 
-    def fake_download(repo_id: str, revision: str) -> str:
+    def fake_download(repo_id: str, revision: str, local_files_only: bool = False) -> str:
+        if local_files_only:
+            raise OSError("not in the local cache")  # forces the network path
         captured["repo_id"] = repo_id
         captured["revision"] = revision
         return f"/tmp/fake-ckpt/{revision}"
@@ -165,3 +167,104 @@ def test_synthesise_one_passes_norm_loudness_true() -> None:
     assert len(fake.calls) == 1
     assert fake.calls[0]["norm_loudness"] is True
     assert fake.calls[0]["audio_prompt_path"].endswith("mubashir-en-gb.wav")
+
+
+def test_concurrent_loads_load_the_model_once(monkeypatch) -> None:
+    """Background warmup + first request must not load the model twice
+    (2026-12-02): the second caller waits on the lock, then sees it loaded."""
+    import threading
+    import time
+
+    reg = _fresh_registry()
+    pinned = Path("/tmp/snapshots") / reg.revision
+    loads = []
+    monkeypatch.setattr(reg, "_download_checkpoint", lambda: pinned)
+
+    def slow_load(ckpt_dir):  # type: ignore[no-untyped-def]
+        loads.append(ckpt_dir)
+        time.sleep(0.2)
+        return object()
+
+    monkeypatch.setattr(reg, "_load_turbo", slow_load)
+    states = []
+    threads = [threading.Thread(target=reg.load_english) for _ in range(3)]
+    for t in threads:
+        t.start()
+    time.sleep(0.05)
+    states.append(reg.load_state)
+    for t in threads:
+        t.join()
+    assert len(loads) == 1
+    assert states == ["loading"]
+    assert reg.load_state == "loaded"
+
+
+def test_load_state_failed_then_recovers(monkeypatch) -> None:
+    reg = _fresh_registry()
+    assert reg.load_state == "not_loaded"
+
+    def boom():  # type: ignore[no-untyped-def]
+        raise OSError("network down")
+
+    monkeypatch.setattr(reg, "_download_checkpoint", boom)
+    reg.load_english()
+    assert reg.load_state == "failed"
+    monkeypatch.setattr(reg, "_download_checkpoint", lambda: Path("/tmp/snapshots") / reg.revision)
+    monkeypatch.setattr(reg, "_load_turbo", lambda ckpt_dir: object())
+    reg.load_english()  # the next attempt retries
+    assert reg.load_state == "loaded"
+
+
+def test_health_reports_engine_state(client) -> None:
+    body = client.get("/health").json()
+    assert body["engine_state"] in {"loaded", "loading", "failed", "not_loaded"}
+
+
+def test_cached_pinned_snapshot_loads_without_network(monkeypatch) -> None:
+    """2026-12-02: a pinned snapshot already on disk must load with no
+    network call (VM reboot before the network is up, HF rate limit)."""
+    calls: list[bool] = []
+    fake = types.ModuleType("huggingface_hub")
+
+    def fake_download(repo_id: str, revision: str, local_files_only: bool = False) -> str:
+        calls.append(local_files_only)
+        if not local_files_only:
+            raise AssertionError("network download attempted for a cached snapshot")
+        return f"/tmp/fake-ckpt/{revision}"
+
+    fake.snapshot_download = fake_download  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake)
+    reg = _fresh_registry()
+    assert reg._download_checkpoint() == Path(f"/tmp/fake-ckpt/{SETTINGS.chatterbox_revision}")
+    assert calls == [True]
+
+
+def test_warmup_retries_a_failed_load(monkeypatch) -> None:
+    reg = _fresh_registry()
+    attempts = {"n": 0}
+
+    def flaky():  # type: ignore[no-untyped-def]
+        attempts["n"] += 1
+        if attempts["n"] < 3:
+            raise OSError("429 Too Many Requests")
+        return Path("/tmp/snapshots") / reg.revision
+
+    monkeypatch.setattr(reg, "_download_checkpoint", flaky)
+    monkeypatch.setattr(reg, "_load_turbo", lambda ckpt_dir: object())
+    reg.warmup(retry_delays_s=(0.0, 0.0, 0.0, 0.0))
+    assert attempts["n"] == 3
+    assert reg.load_state == "loaded"
+
+
+def test_warmup_gives_up_after_the_last_retry(monkeypatch) -> None:
+    reg = _fresh_registry()
+    attempts = {"n": 0}
+
+    def down():  # type: ignore[no-untyped-def]
+        attempts["n"] += 1
+        raise OSError("network down")
+
+    monkeypatch.setattr(reg, "_download_checkpoint", down)
+    reg.warmup(retry_delays_s=(0.0, 0.0))
+    assert attempts["n"] == 3  # first try + 2 retries
+    assert reg.load_state == "failed"

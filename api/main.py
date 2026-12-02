@@ -53,8 +53,15 @@ from .prosody import (
     resolve_prosody,
 )
 from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, RateLimiter
+from .reference_upload import (
+    MAX_UPLOAD_BYTES,
+    UploadRejected,
+    check_filename,
+    check_voice,
+    replace_reference,
+)
 from .telephony_stream import router as telephony_stream_router
-from .voices import VOICES, get_voice
+from .voices import ENGLISH_VOICE_IDS, VOICES, get_voice
 
 
 @asynccontextmanager
@@ -62,8 +69,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Optional startup warmup (m7): load the engine so /health reports
     # readiness and the first request does not pay the full load time.
     # Off by default — CPU-only smoke tests start fast.
+    # Runs in the BACKGROUND (2026-12-02): on a CPU VM the first start
+    # downloads ~1 GB of weights, and a blocking warmup kept /health
+    # silent long enough for the container healthcheck to mark the API
+    # unhealthy, so the web container never started. /health reports
+    # engine_state ("loading" -> "loaded") meanwhile; a request that
+    # arrives mid-load waits on the same load (EngineRegistry lock).
+    warmup_task: asyncio.Task[None] | None = None
     if SETTINGS.warmup_on_startup:
-        await asyncio.to_thread(REGISTRY.warmup)
+        warmup_task = asyncio.create_task(asyncio.to_thread(REGISTRY.warmup))
+    app.state.warmup_task = warmup_task  # keep a reference (no early GC)
     yield
 
 
@@ -153,14 +168,20 @@ def health() -> dict[str, object]:
         "ready": ready,
         "version": "0.1.0",
         "engines": {
-            "en": "loaded" if ready else "unavailable",
+            # The English engine itself (loaded even before any voice clip
+            # exists); "ready" above additionally needs a voice clip.
+            "en": REGISTRY.load_state,
             "ur": "unavailable",
         },
         "voices": {v.voice_id: REGISTRY.status(v.voice_id) for v in VOICES},
         "device": SETTINGS.device,
         "engine": SETTINGS.engine,
         "engine_name": REGISTRY.engine_name,
-        "chatterbox_revision": SETTINGS.chatterbox_revision,
+        # loaded | loading | failed | not_loaded (the installer waits on it)
+        "engine_state": REGISTRY.load_state,
+        # Pin of the ACTIVE engine (Nano in CPU mode, Turbo on GPU) — it
+        # used to show the Turbo pin even when Nano was loaded.
+        "chatterbox_revision": REGISTRY.pinned_revision,
         "chatterbox_revision_resolved": REGISTRY.resolved_revision,
     }
 
@@ -178,13 +199,92 @@ def list_voices() -> dict[str, object]:
                 "voice_id": v.voice_id,
                 "language": v.language,
                 "accent": v.accent,
-                "engine": v.engine,
+                # The engine that actually serves this voice right now
+                # (chatterbox-nano in CPU mode), not a fixed label.
+                "engine": (
+                    f"chatterbox-{REGISTRY.engine_name}"
+                    if v.voice_id in ENGLISH_VOICE_IDS
+                    else v.engine
+                ),
                 "status": REGISTRY.status(v.voice_id),
                 "description": v.description,
             }
             for v in VOICES
         ]
     }
+
+
+@app.put("/v1/voices/{voice_id}/reference")
+async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
+    """Replace an English voice's reference clip (owner only — admin key).
+
+    Body: the raw recording (any format ffmpeg reads). Headers:
+    ``X-Own-Voice-Confirmed: true`` (required), ``X-Upload-Filename``
+    (optional; used only to refuse the AUD-20261023 recordings). See
+    api/reference_upload.py for the guards. Never logs the audio.
+    """
+    started = time.monotonic()
+    try:
+        check_voice(voice_id)
+    except UploadRejected as exc:
+        return JSONResponse(
+            status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
+        )
+    require_api_key(request)
+    allowed, retry_after = rate_limiter.allow(hash_key(bearer_token(request) or ""))
+    if not allowed:
+        return JSONResponse(
+            status_code=429,
+            content={"detail": {"code": "rate_limited", "message": "Rate limit exceeded."}},
+            headers={"Retry-After": str(retry_after)},
+        )
+    try:
+        if request.headers.get("x-own-voice-confirmed", "").lower() != "true":
+            raise UploadRejected(
+                400,
+                "consent_required",
+                "Confirm that this recording is your own voice (X-Own-Voice-Confirmed: true).",
+            )
+        check_filename(request.headers.get("x-upload-filename", ""))
+        # Read with a hard cap: never buffer more than the limit + 1 byte.
+        chunks: list[bytes] = []
+        size = 0
+        async for part in request.stream():
+            size += len(part)
+            if size > MAX_UPLOAD_BYTES:
+                raise UploadRejected(
+                    413, "too_large", f"Recording is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
+                )
+            chunks.append(part)
+        seconds = await asyncio.to_thread(
+            replace_reference, REGISTRY.ref_dir, voice_id, b"".join(chunks)
+        )
+    except UploadRejected as exc:
+        METRICS.record(voice_id, str(exc.status), 0.0, error_code=exc.code)
+        return JSONResponse(
+            status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
+        )
+    # Audio cached from the OLD clip must never be served for the new one.
+    # (The telephony greeting cache keys on the clip's size/mtime already.)
+    AUDIO_CACHE.clear()
+    REGISTRY._ref_stat_cache.pop(voice_id, None)
+    logger.info(
+        "reference replaced",
+        extra={
+            "fields": {
+                "voice_id": voice_id,
+                "duration_s": round(seconds, 1),
+                "latency_ms": round((time.monotonic() - started) * 1000.0, 1),
+            }
+        },
+    )
+    return JSONResponse(
+        content={
+            "voice_id": voice_id,
+            "duration_s": round(seconds, 1),
+            "status": REGISTRY.status(voice_id),
+        }
+    )
 
 
 @app.post("/v1/tts")

@@ -33,7 +33,10 @@ services:
       # Leave commented out until recordings exist; the API then reports
       # voices as "unavailable" (correct behaviour, not a bug).
       # - ${XPLOCLONE_REF_HOST_DIR:-./api/reference}:/app/api/reference:ro
-      - ./api/reference:/app/api/reference:ro
+      # Read-write since 2026-12-02: the owner can upload a recording of
+      # their own voice in the web UI (Voices page). install.sh gives this
+      # folder to the container's user (uid 10001).
+      - ./api/reference:/app/api/reference
     ports:
       - "127.0.0.1:8000:8000"
     deploy:
@@ -48,7 +51,7 @@ services:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
       interval: 30s
       timeout: 5s
-      start-period: 120s
+      start_period: 120s
       retries: 3
 
   web:
@@ -63,8 +66,15 @@ services:
       XPLOCLONE_API_KEY: ${XPLOCLONE_API_KEY:-}
       XPLOCLONE_WEB_PASSWORD_HASH: ${XPLOCLONE_WEB_PASSWORD_HASH:-}
       XPLOCLONE_WEB_SESSION_SECRET: ${XPLOCLONE_WEB_SESSION_SECRET:-}
+      # "0" only for plain-http LAN access (install.sh --lan); see
+      # web/app/api/auth/login/route.ts.
+      XPLOCLONE_WEB_COOKIE_SECURE: ${XPLOCLONE_WEB_COOKIE_SECURE:-1}
     ports:
-      - "127.0.0.1:3000:3000"
+      # 127.0.0.1 by default (M1). install.sh --lan sets
+      # XPLOCLONE_WEB_BIND=0.0.0.0 in .env so other machines on the LAN
+      # (e.g. your PC, for a VM on ESXi) can open the login page. The API
+      # port below always stays on 127.0.0.1.
+      - "${XPLOCLONE_WEB_BIND:-127.0.0.1}:3000:3000"
     depends_on:
       api:
         condition: service_healthy

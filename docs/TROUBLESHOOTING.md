@@ -7,9 +7,29 @@ Run the doctor first: `python3 scripts/doctor.py` (or
 ## Install / Docker
 
 **"Docker is not installed" / `docker: command not found`**
-Install Docker (Linux: docker.com/get-docker; Windows: Docker
-Desktop with WSL 2; macOS: Docker Desktop), then re-run
-`./install.sh`. The installer fails clearly instead of pretending.
+On Linux, `bash install.sh` offers to install Docker for you (Docker's
+official script, get.docker.com) — answer yes, or pass `--yes`. If that
+fails, install it by hand (docs.docker.com/engine/install), then
+re-run. macOS / Windows: install Docker Desktop first.
+
+**"Docker Compose ... is too old (need 2.24.0+)"**
+The CPU override uses Compose's `!reset` tag to drop the GPU
+reservation. Distro packages can be older: install Docker from
+docs.docker.com/engine/install (or let the installer do it).
+
+**Login page keeps coming back (no error) when opened from another PC**
+You are on plain `http://<vm-ip>:3000` and the session cookie is
+`Secure`, which browsers drop over http (except on localhost). Re-run
+`bash install.sh --lan` (sets `XPLOCLONE_WEB_COOKIE_SECURE=0`), or use
+an SSH tunnel and open `http://localhost:3000`.
+
+**Lost the web password**
+`bash install.sh --reset-password` prints a new one (once).
+
+**AVX2 warning on a VMware ESXi VM**
+EVC mode is hiding the host CPU's AVX2 from the VM. Power the VM off,
+set EVC to the host's CPU generation (or disable it for this VM),
+power on, re-run the installer.
 
 **GPU mode fails with a GPU / nvidia error**
 Check: `nvidia-smi` works on the host? Is
@@ -20,13 +40,11 @@ use CPU mode (`./install.sh --cpu`) or a cloud GPU with a newer
 driver. Do NOT silently downgrade torch — that is a recorded
 decision, not a fix.
 
-**"GPU reservation on CPU" — CPU compose still asks for a GPU**
-`docker-compose.cpu.yml` replaces the base file's GPU reservation
-with an empty devices list. If your Compose version does not
-honour that override, remove the `deploy.resources.reservations`
-block from `docker-compose.yml` for the CPU run, or run the API
-without Docker (`uv run uvicorn api.main:app --port 8000` with
-`XPLOCLONE_DEVICE=cpu XPLOCLONE_ENGINE=nano`).
+**"GPU reservation on CPU" — "could not select device driver nvidia"**
+`docker-compose.cpu.yml` drops the base file's GPU reservation with
+`devices: !reset []` (Compose 2.24+). Before 2026-12-02 it used a plain
+`devices: []`, which Compose merges instead of replacing — so the CPU
+run still asked for a GPU. Update the repo and Compose.
 
 **`docker compose up` fails on the web build**
 Check Node/npm: the web image builds with Node 26.12.1. Run
@@ -36,8 +54,9 @@ Common cause: a stale `web/node_modules` — delete it and retry.
 **Healthcheck fails / API restarts in a loop**
 The healthcheck calls `/health` (5 s timeout). A long synthesis
 no longer blocks `/health` (M2 fix), but a *cold model load* can
-take minutes on CPU — the CPU compose file allows a 180 s
-start-period. Check logs: `docker compose logs api`. If the log
+take minutes on CPU. Since 2026-12-02 the CPU mode loads the model in
+the background, so `/health` answers at once and reports
+`engine_state` (`loading` → `loaded`, or `failed`). Check logs: `docker compose logs api`. If the log
 says the engine failed to load, see "Engine fails to load" below.
 
 ## Voices / engine
@@ -45,14 +64,17 @@ says the engine failed to load, see "Engine fails to load" below.
 **Voices report "unavailable" / `/v1/tts` returns 503 `engine_unavailable`**
 This is correct if there is no reference clip: place
 `api/reference/mubashir-en-us.wav` and `mubashir-en-gb.wav`
-(48 kHz, 16-bit, mono), then `docker compose restart api`.
+(48 kHz, 16-bit, mono) — or let `bash install.sh --voice FILE`
+convert any recording for you. No restart is needed.
 Check with `python3 scripts/doctor.py` — it lists which clips
 are present. Urdu always returns 503 until the gated spike
 passes (`docs/URDU-SPIKE.md`) — never a silent fallback.
 
 **Engine fails to load ("Chatterbox Turbo failed to load")**
 Check the server logs for the real error (clients get only the
-generic message). Common causes: no internet for the first Hugging
+generic message). If it says `cannot cache function ... no locator
+available`, the image predates the 2026-12-02 fix (`NUMBA_CACHE_DIR`
+in the Dockerfiles): update the repo and re-run the installer. Common causes: no internet for the first Hugging
 Face download, wrong revision pin, out of VRAM/RAM. The pinned
 Turbo revision is `749d1c1a46eb10492095d68fbcf55691ccf137cd`;
 Nano's revision is unpinned by default — `/health` shows the

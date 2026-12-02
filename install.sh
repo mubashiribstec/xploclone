@@ -1,32 +1,38 @@
 #!/usr/bin/env bash
-# XploClone — one-click install (Linux / macOS).
+# XploClone — one-click install (Linux; macOS needs Docker Desktop first).
 #
-#   ./install.sh            # auto-detect: GPU if nvidia-smi works, else CPU
-#   ./install.sh --gpu      # GPU mode (Chatterbox Turbo, CUDA 13.0)
-#   ./install.sh --cpu      # CPU mode (Chatterbox Nano, file generation only)
-#   ./install.sh --check-only   # preflight checks only, no Docker, no .env changes
-#   ./install.sh --dry-run      # show what would run, do not run Docker
-#   ./install.sh --help
+#   bash install.sh              # auto: GPU if nvidia-smi works, else CPU
+#   bash install.sh --lan        # also open the web UI to your local network
+#                                #   (e.g. a VM on ESXi, browsed from your PC)
+#   bash install.sh --voice ~/my-voice-note.opus
+#                                # convert a recording of YOUR OWN voice into
+#                                #   the US-English reference clip
+#   bash install.sh --cpu        # force CPU mode (Chatterbox Nano, file generation only)
+#   bash install.sh --gpu        # force GPU mode (Chatterbox Turbo, CUDA 13.0)
+#   bash install.sh --voice-gb FILE   # same as --voice, for the British-English voice
+#   bash install.sh --reset-password  # new web password (prints it once)
+#   bash install.sh --yes        # never ask; answer yes (unattended installs)
+#   bash install.sh --check-only # preflight checks only, changes nothing
+#   bash install.sh --dry-run    # show what would run, change nothing
+#   bash install.sh --help
 #
 # What it does:
-#   1. Checks Docker + Docker Compose (fails clearly if missing).
-#   2. Checks for an NVIDIA GPU (warns, does not fail, if none).
-#   3. Creates .env (if missing) with REAL random secrets — API key +
-#      hash, web password hash + session secret. The web password is
-#      printed ONCE to the terminal; save it. It is never written to
-#      disk in plaintext and never shipped in the repo.
-#   4. Creates api/reference/ for your recordings (gitignored).
-#   5. Runs the right compose profile and waits for /health.
+#   1. Preflight: CPU cores, RAM, disk, AVX2, GPU — warns, never guesses.
+#   2. Installs Docker Engine + the Compose plugin if missing (Linux, with
+#      your OK; uses Docker's official script, get.docker.com).
+#   3. Creates .env (if missing) with REAL random secrets — API key + hash,
+#      web password hash + session secret. The web password is printed ONCE
+#      to the terminal; save it. It is never written to disk in plaintext.
+#   4. Builds and starts the containers, waits for the API, and in CPU mode
+#      waits until the voice model has downloaded and loaded.
+#   5. Optionally converts your voice recording into a reference clip.
 #
-# After it finishes: open http://localhost:3000/login and log in with
-# the printed web password. Without reference recordings the voices
-# report "unavailable" — that is correct, not a bug (see docs/INSTALL.md).
-# Place clips in api/reference/ (mubashir-en-us.wav, mubashir-en-gb.wav).
+# Re-running is safe: .env secrets are kept, images are rebuilt from cache,
+# the downloaded model is kept in a Docker volume.
 #
-# This script was tested with --help / --check-only / --dry-run on a
-# CPU-only VM with no Docker (2026-10-30): it fails clearly with the
-# Docker install instructions instead of pretending to install.
-# A full Docker run was NOT tested in this environment (no Docker here).
+# Tested end to end 2026-12-02 in a CPU-only Linux container with Docker
+# 29.9 / Compose 5.6 (see docs/INSTALL.md "What was tested"). The Docker
+# auto-install step itself could not be run there (Docker was preinstalled).
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,82 +41,141 @@ cd "$REPO_DIR"
 MODE="auto"          # auto | cpu | gpu
 CHECK_ONLY=0
 DRY_RUN=0
+ASSUME_YES=0
+LAN=0
+RESET_PASSWORD=0
+VOICE_US=""
+VOICE_GB=""
+# Minimum Compose version: docker-compose.cpu.yml uses the `!reset` tag
+# (Compose 2.24+) to drop the GPU reservation on CPU-only machines.
+MIN_COMPOSE="2.24.0"
+# Nano weights pinned to the snapshot tested with the pinned chatterbox
+# code (api/config.py). An EMPTY value here would mean "unpinned".
+NANO_REVISION="71ccd1d0081b430592cea481f4307e764e07bc64"
+TURBO_REVISION="749d1c1a46eb10492095d68fbcf55691ccf137cd"
 
 log() { printf '[xploclone] %s\n' "$*"; }
 warn() { printf '[xploclone] WARNING: %s\n' "$*" >&2; }
 die() { printf '[xploclone] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
   exit 0
 }
 
-for arg in "$@"; do
-  case "$arg" in
+while [ $# -gt 0 ]; do
+  case "$1" in
     --help|-h) usage ;;
     --cpu) MODE="cpu" ;;
     --gpu) MODE="gpu" ;;
+    --lan) LAN=1 ;;
+    --yes|-y) ASSUME_YES=1 ;;
     --check-only) CHECK_ONLY=1 ;;
     --dry-run) DRY_RUN=1 ;;
-    *) die "Unknown argument: $arg (try ./install.sh --help)" ;;
+    --reset-password) RESET_PASSWORD=1 ;;
+    --voice|--voice-us)
+      [ $# -ge 2 ] || die "$1 needs a file path"
+      VOICE_US="$2"; shift ;;
+    --voice-gb)
+      [ $# -ge 2 ] || die "$1 needs a file path"
+      VOICE_GB="$2"; shift ;;
+    *) die "Unknown argument: $1 (try: bash install.sh --help)" ;;
   esac
+  shift
 done
 
 # --- helpers ---------------------------------------------------------------
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then
+  if command -v sudo >/dev/null 2>&1; then SUDO="sudo"; fi
+fi
+
+confirm() { # $1 = question; default yes
+  if [ "$ASSUME_YES" -eq 1 ]; then return 0; fi
+  if [ ! -t 0 ]; then
+    die "$1 — no terminal to ask on. Re-run with --yes to answer yes."
+  fi
+  local answer
+  read -r -p "[xploclone] $1 [Y/n] " answer
+  case "${answer:-y}" in y|Y|yes|YES) return 0 ;; *) return 1 ;; esac
+}
+
 hex_secret() { # $1 = bytes
   if command -v python3 >/dev/null 2>&1; then
     python3 -c "import secrets; print(secrets.token_hex($1))"
   elif command -v openssl >/dev/null 2>&1; then
     openssl rand -hex "$1"
   else
-    head -c "$(( $1 * 2 ))" /dev/urandom | od -An -tx1 | tr -d ' \n'
+    head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'
     echo
   fi
 }
 
-sha256_hex() { # $1 = plaintext (passed via stdin-safe printf, not argv in logs)
-  if command -v python3 >/dev/null 2>&1; then
-    python3 -c "import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())" "$1"
-  else
+sha256_hex() { # $1 = plaintext (via printf to stdin, never on a command line)
+  if command -v sha256sum >/dev/null 2>&1; then
     printf '%s' "$1" | sha256sum | cut -d' ' -f1
+  else
+    printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1
   fi
 }
 
-detect_compose() {
-  if docker compose version >/dev/null 2>&1; then
-    echo "docker compose"
-  elif command -v docker-compose >/dev/null 2>&1; then
-    echo "docker-compose"
+version_ge() { # $1 >= $2 (dotted versions)
+  [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]
+}
+
+set_env_key() { # $1 = key, $2 = value — replace or append in .env (non-secrets only)
+  if grep -q "^$1=" .env; then
+    sed -i "s|^$1=.*|$1=$2|" .env
   else
-    echo ""
+    printf '%s=%s\n' "$1" "$2" >> .env
+  fi
+}
+
+OS_NAME="$(uname -s)"
+if [ -r /etc/os-release ]; then
+  # shellcheck disable=SC1091
+  . /etc/os-release
+  OS_NAME="${PRETTY_NAME:-$OS_NAME}"
+fi
+
+pkg_install() { # best-effort host package install (curl etc.)
+  if command -v apt-get >/dev/null 2>&1; then
+    $SUDO apt-get update -qq && $SUDO apt-get install -y -qq "$@"
+  elif command -v dnf >/dev/null 2>&1; then
+    $SUDO dnf install -y -q "$@"
+  elif command -v yum >/dev/null 2>&1; then
+    $SUDO yum install -y -q "$@"
+  else
+    return 1
   fi
 }
 
 # --- preflight -------------------------------------------------------------
 log "Preflight checks (repo: $REPO_DIR)"
-CPU_CORES="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo "?")"
-log "CPU cores: $CPU_CORES"
-if command -v docker >/dev/null 2>&1; then
-  log "Docker: $(docker --version 2>/dev/null || echo "installed (version unknown)")"
-else
-  warn "Docker is not installed."
-  if [ "$DRY_RUN" -eq 1 ]; then
-    log "[dry-run] Docker is missing, but dry-run only shows what would run — continuing."
-    COMPOSE="docker compose"
-  elif [ "$CHECK_ONLY" -eq 1 ]; then
-    log "check-only: stopping here (Docker is required for a real install)."
-    echo "Install Docker first: https://docs.docker.com/get-docker/ then re-run ./install.sh"
-    exit 1
-  else
-    die "Docker is required. Install it first: https://docs.docker.com/get-docker/ then re-run ./install.sh"
-  fi
+log "OS: $OS_NAME"
+if command -v systemd-detect-virt >/dev/null 2>&1; then
+  VIRT="$(systemd-detect-virt 2>/dev/null || true)"
+  [ -n "$VIRT" ] && [ "$VIRT" != "none" ] && log "Virtual machine: $VIRT"
 fi
-if [ "$DRY_RUN" -eq 0 ]; then
-  COMPOSE="$(detect_compose)"
-  if [ -z "$COMPOSE" ]; then
-    die "Docker Compose was not found. Install Docker Desktop / docker compose plugin, then re-run."
+CPU_CORES="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 0)"
+log "CPU cores: $CPU_CORES"
+[ "$CPU_CORES" -ge 4 ] 2>/dev/null || warn "Fewer than 4 CPU cores — CPU mode will be slow (docs/PC-REQUIREMENTS.md: 4 minimum, 8 recommended)."
+if [ -r /proc/meminfo ]; then
+  MEM_GB="$(awk '/^MemTotal:/ {printf "%d", ($2 + 524288) / 1048576}' /proc/meminfo)"
+  log "RAM: ${MEM_GB} GB"
+  [ "$MEM_GB" -ge 8 ] || warn "Less than 8 GB RAM — the model may fail to load (8 GB minimum, 16 GB recommended)."
+fi
+DISK_GB="$(df -Pk "$REPO_DIR" 2>/dev/null | awk 'NR==2 {printf "%d", $4 / 1048576}')"
+if [ -n "$DISK_GB" ]; then
+  log "Disk free here: ${DISK_GB} GB"
+  [ "$DISK_GB" -ge 10 ] || warn "Less than 10 GB free disk — the images + model need about 10 GB."
+fi
+if [ -r /proc/cpuinfo ]; then
+  if grep -qw avx2 /proc/cpuinfo; then
+    log "CPU vector instructions: AVX2 available"
+  else
+    warn "The CPU does not show AVX2. On ESXi this usually means EVC mode or the VM's CPU compatibility hides it; CPU synthesis will be much slower. Fix: set the VM's EVC mode to the host CPU generation (or disable EVC for this VM), then reboot the VM."
   fi
-  log "Compose: $COMPOSE"
 fi
 
 HAS_GPU=0
@@ -118,11 +183,9 @@ if command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
   HAS_GPU=1
   log "NVIDIA GPU detected:"
   nvidia-smi -L | sed 's/^/[xploclone]   /'
-  log "Note: the Docker NVIDIA runtime (nvidia-container-toolkit) is also required for GPU mode — if 'docker compose up' fails with a GPU error, install it, or use --cpu."
 else
-  warn "No NVIDIA GPU detected (nvidia-smi missing or no GPU). GPU mode will fail; CPU mode is the fallback."
+  log "No NVIDIA GPU detected."
 fi
-
 if [ "$MODE" = "auto" ]; then
   if [ "$HAS_GPU" -eq 1 ]; then MODE="gpu"; else MODE="cpu"; fi
   log "Mode auto-detected: $MODE"
@@ -130,26 +193,126 @@ else
   log "Mode: $MODE (explicit)"
 fi
 if [ "$MODE" = "gpu" ] && [ "$HAS_GPU" -eq 0 ]; then
-  warn "You asked for --gpu but no NVIDIA GPU was detected. Continuing anyway — Docker will fail clearly if the GPU is really absent. Use --cpu for CPU test mode."
+  warn "You asked for --gpu but no NVIDIA GPU was detected; the API container will fail to start. Use --cpu."
 fi
 if [ "$MODE" = "cpu" ]; then
-  log "CPU mode: Chatterbox Nano, file generation only, no live calls (see docs/PC-REQUIREMENTS.md)."
+  log "CPU mode: Chatterbox Nano, file generation only, no live calls (docs/PC-REQUIREMENTS.md)."
+fi
+if [ "$MODE" = "cpu" ]; then
+  API_IMAGE="xploclone-api-cpu:0.1.0"
+  COMPOSE_FILES="-f docker-compose.yml -f docker-compose.cpu.yml"
+else
+  API_IMAGE="xploclone-api:0.1.0"
+  COMPOSE_FILES="-f docker-compose.yml"
+fi
+
+# Voice files are checked before anything is installed or started.
+check_voice_file() { # $1 = path
+  if [ ! -f "$1" ]; then
+    die "Voice file not found on this machine: $1
+  Copy it here first. From the PC that has the file:
+      scp \"$(basename "$1")\" $(id -un)@$(hostname -I 2>/dev/null | awk '{print $1}'):~/
+  then re-run this command. (Or install now without --voice and add the voice later.)"
+  fi
+  case "$(basename "$1")" in
+    AUD-20261023*)
+      die "Refusing $1: the AUD-20261023 recordings are other people (Fatma, Paul Vincent). Only clone the owner's own voice." ;;
+  esac
+}
+[ -z "$VOICE_US" ] || check_voice_file "$VOICE_US"
+[ -z "$VOICE_GB" ] || check_voice_file "$VOICE_GB"
+
+# --- Docker ----------------------------------------------------------------
+DOCKER=""
+find_docker() {
+  DOCKER=""
+  command -v docker >/dev/null 2>&1 || return 1
+  if docker info >/dev/null 2>&1; then
+    DOCKER="docker"
+  elif [ -n "$SUDO" ] && $SUDO docker info >/dev/null 2>&1; then
+    DOCKER="$SUDO docker"   # this user is not in the docker group (yet)
+  else
+    return 1
+  fi
+}
+
+install_docker() {
+  case "$OS_NAME" in Darwin*)
+    die "On macOS install Docker Desktop first (https://docs.docker.com/desktop/), start it, then re-run." ;;
+  esac
+  if [ "$(id -u)" -ne 0 ] && [ -z "$SUDO" ]; then
+    die "Docker is missing and sudo is not available. Install Docker as root (https://docs.docker.com/engine/install/), then re-run."
+  fi
+  local script
+  script="$(mktemp)"
+  log "Downloading Docker's official install script (https://get.docker.com)..."
+  curl -fsSL https://get.docker.com -o "$script" || die "Could not download https://get.docker.com (check the VM's internet access / proxy)."
+  log "Installing Docker Engine + Compose plugin (this takes a few minutes)..."
+  $SUDO sh "$script" || die "Docker install failed. See the output above, or install manually: https://docs.docker.com/engine/install/"
+  rm -f "$script"
+  if command -v systemctl >/dev/null 2>&1; then
+    $SUDO systemctl enable --now docker >/dev/null 2>&1 || true
+  fi
+  if [ "$(id -u)" -ne 0 ]; then
+    $SUDO usermod -aG docker "$(id -un)" 2>/dev/null \
+      && log "Added $(id -un) to the docker group (takes effect at your next login; this run uses sudo)."
+  fi
+}
+
+if [ "$CHECK_ONLY" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+  # curl is needed for the health checks and the Docker install script.
+  if ! command -v curl >/dev/null 2>&1; then
+    log "Installing curl..."
+    pkg_install curl ca-certificates || die "curl is missing and could not be installed. Install curl, then re-run."
+  fi
+  if ! find_docker; then
+    if command -v docker >/dev/null 2>&1; then
+      # Installed but not reachable: the daemon may simply be stopped.
+      if command -v systemctl >/dev/null 2>&1; then
+        $SUDO systemctl start docker >/dev/null 2>&1 || true
+      fi
+      find_docker || die "Docker is installed but not running or not accessible. Try: sudo systemctl start docker"
+    else
+      warn "Docker is not installed."
+      confirm "Install Docker now?" || die "Docker is required. Install it (https://docs.docker.com/engine/install/), then re-run."
+      install_docker
+      find_docker || die "Docker was installed but is not reachable. Reboot the VM, then re-run: bash install.sh"
+    fi
+  fi
+  log "Docker: $($DOCKER --version)"
+  if ! $DOCKER compose version >/dev/null 2>&1; then
+    warn "The Docker Compose plugin is missing."
+    if confirm "Install the Compose plugin now?"; then
+      pkg_install docker-compose-plugin || pkg_install docker-compose-v2 \
+        || die "Could not install the Compose plugin. See https://docs.docker.com/compose/install/linux/"
+    else
+      die "Docker Compose is required."
+    fi
+  fi
+  COMPOSE_VERSION="$($DOCKER compose version --short 2>/dev/null | sed 's/^v//')"
+  log "Compose: $COMPOSE_VERSION"
+  version_ge "$COMPOSE_VERSION" "$MIN_COMPOSE" \
+    || die "Docker Compose $COMPOSE_VERSION is too old (need $MIN_COMPOSE+). Update Docker: https://docs.docker.com/engine/install/"
+  COMPOSE="$DOCKER compose $COMPOSE_FILES"
+else
+  if command -v docker >/dev/null 2>&1; then
+    log "Docker: $(docker --version 2>/dev/null || echo installed)"
+  else
+    log "Docker: not installed (a real run would offer to install it)."
+  fi
+  COMPOSE="docker compose $COMPOSE_FILES"
 fi
 
 if [ "$CHECK_ONLY" -eq 1 ]; then
   log "check-only: all checks above are the result. Nothing was changed."
   exit 0
 fi
-
 if [ "$DRY_RUN" -eq 1 ]; then
-  COMPOSE="${COMPOSE:-docker compose}"
-  if [ "$MODE" = "cpu" ]; then
-    log "[dry-run] would run: $COMPOSE -f docker-compose.yml -f docker-compose.cpu.yml up --build -d"
-  else
-    log "[dry-run] would run: $COMPOSE -f docker-compose.yml up --build -d"
-  fi
-  log "[dry-run] then wait for http://127.0.0.1:8000/health and open http://localhost:3000/login"
-  log "[dry-run] no .env was created and nothing was started."
+  log "[dry-run] would create .env with fresh secrets (if missing), then run: $COMPOSE up --build -d"
+  [ "$LAN" -eq 1 ] && log "[dry-run] --lan: the web UI would listen on all interfaces, port 3000"
+  [ -n "$VOICE_US" ] && log "[dry-run] would convert $VOICE_US -> api/reference/mubashir-en-us.wav"
+  [ -n "$VOICE_GB" ] && log "[dry-run] would convert $VOICE_GB -> api/reference/mubashir-en-gb.wav"
+  log "[dry-run] nothing was changed."
   exit 0
 fi
 
@@ -163,12 +326,12 @@ if [ ! -f .env ]; then
   WEB_PASSWORD_HASH="$(sha256_hex "$WEB_PASSWORD")"
   SESSION_SECRET="$(hex_secret 32)"
   if [ "$MODE" = "cpu" ]; then
-    ENGINE="nano"; DEVICE="cpu"; THREADS="8"
+    ENGINE="nano"; DEVICE="cpu"; THREADS="$CPU_CORES"
   else
     ENGINE="turbo"; DEVICE="cuda"; THREADS="0"
   fi
-  cat > .env <<EOF
-# XploClone — generated by ./install.sh on $(date -u +%Y-%m-%d). NEVER commit .env.
+  ( umask 077; cat > .env <<EOF
+# XploClone — generated by install.sh on $(date -u +%Y-%m-%d). NEVER commit .env.
 # API key (plaintext, server-side proxy only) — keep this file private.
 XPLOCLONE_API_KEY=$API_KEY
 XPLOCLONE_API_KEY_HASH=$API_KEY_HASH
@@ -176,8 +339,8 @@ XPLOCLONE_DEVICE=$DEVICE
 XPLOCLONE_ENGINE=$ENGINE
 XPLOCLONE_TORCH_THREADS=$THREADS
 XPLOCLONE_REF_DIR=api/reference
-XPLOCLONE_CHATTERBOX_REVISION=749d1c1a46eb10492095d68fbcf55691ccf137cd
-XPLOCLONE_CHATTERBOX_NANO_REVISION=
+XPLOCLONE_CHATTERBOX_REVISION=$TURBO_REVISION
+XPLOCLONE_CHATTERBOX_NANO_REVISION=$NANO_REVISION
 XPLOCLONE_RATE_LIMIT_PER_MIN=60
 XPLOCLONE_QUEUE_MAX=10
 XPLOCLONE_REQUEST_TIMEOUT_S=30
@@ -185,49 +348,172 @@ XPLOCLONE_MAX_CHARS=5000
 XPLOCLONE_API_URL=http://localhost:8000
 XPLOCLONE_WEB_PASSWORD_HASH=$WEB_PASSWORD_HASH
 XPLOCLONE_WEB_SESSION_SECRET=$SESSION_SECRET
+XPLOCLONE_WEB_BIND=127.0.0.1
+XPLOCLONE_WEB_COOKIE_SECURE=1
 EOF
+  )
   chmod 600 .env
-  log ".env created (mode 600). Web password is printed once below — save it now."
+  log ".env created (mode 600)."
 else
-  log ".env already exists — keeping it (never overwriting secrets)."
-  # Fill in engine/device for the chosen mode if the operator agrees
-  # by leaving existing values alone; install.sh does not rewrite .env.
-  log "If .env still says XPLOCLONE_DEVICE=cuda on a CPU-only machine, edit it to cpu + nano (see docs/INSTALL.md)."
+  log ".env already exists — keeping its secrets."
+  # Older installers wrote an EMPTY Nano pin, which silently unpins the
+  # model download. Fill it in (not a secret).
+  if grep -q '^XPLOCLONE_CHATTERBOX_NANO_REVISION=$' .env; then
+    set_env_key XPLOCLONE_CHATTERBOX_NANO_REVISION "$NANO_REVISION"
+    log "Filled in the pinned Nano model revision in .env."
+  fi
+  # CPU mode: follow the VM's current core count, so adding vCPUs later
+  # takes effect on the next re-run (it was frozen at first install).
+  if [ "$MODE" = "cpu" ] && [ "$CPU_CORES" -gt 0 ] 2>/dev/null; then
+    set_env_key XPLOCLONE_TORCH_THREADS "$CPU_CORES"
+  fi
+fi
+if [ "$RESET_PASSWORD" -eq 1 ] && [ -z "$WEB_PASSWORD" ]; then
+  WEB_PASSWORD="$(hex_secret 8)"
+  set_env_key XPLOCLONE_WEB_PASSWORD_HASH "$(sha256_hex "$WEB_PASSWORD")"
+  log "Web password reset."
+fi
+if [ "$LAN" -eq 1 ]; then
+  set_env_key XPLOCLONE_WEB_BIND 0.0.0.0
+  # Plain http on the LAN: browsers drop Secure cookies there (login loop).
+  set_env_key XPLOCLONE_WEB_COOKIE_SECURE 0
+  log "--lan: the web UI will listen on all network interfaces (port 3000). The API stays on 127.0.0.1."
 fi
 
 mkdir -p api/reference
 touch api/reference/.gitkeep 2>/dev/null || true
+# The API container runs as its own user (uid 10001) and writes this
+# folder when you upload a recording in the web UI (Voices page). Only
+# that user (and root) can read your recordings.
+$SUDO chown -R 10001:10001 api/reference
+$SUDO chmod 0770 api/reference
 
-# --- up --------------------------------------------------------------------
+# --- build + start -----------------------------------------------------------
+log "Building and starting ($MODE mode). The first build downloads ~3 GB and can take 10-20 minutes..."
+$COMPOSE up --build -d
+
+log "Waiting for the API at http://127.0.0.1:8000/health ..."
+API_UP=0
+for _ in $(seq 1 60); do
+  if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then API_UP=1; break; fi
+  sleep 3
+done
+[ "$API_UP" -eq 1 ] || die "The API did not answer within 3 minutes. Check: $COMPOSE logs api"
+log "API is up."
+
+engine_state() {
+  curl -fsS http://127.0.0.1:8000/health 2>/dev/null \
+    | grep -o '"engine_state":"[a-z_]*"' | cut -d'"' -f4
+}
 if [ "$MODE" = "cpu" ]; then
-  log "Starting CPU profile: $COMPOSE -f docker-compose.yml -f docker-compose.cpu.yml up --build -d"
-  $COMPOSE -f docker-compose.yml -f docker-compose.cpu.yml up --build -d
-else
-  log "Starting GPU profile: $COMPOSE -f docker-compose.yml up --build -d"
-  $COMPOSE -f docker-compose.yml up --build -d
+  log "Downloading + loading the voice model in the background (first run: ~1 GB; up to 20 minutes)..."
+  STATE=""; FAILED_AT=0
+  for i in $(seq 1 240); do
+    STATE="$(engine_state || true)"
+    [ "$STATE" = "loaded" ] && break
+    if [ "$STATE" = "failed" ]; then
+      if [ "$FAILED_AT" -eq 0 ]; then
+        FAILED_AT=$i
+        warn "Loading the voice model failed. Errors from the API log:"
+        $COMPOSE logs --no-log-prefix api 2>/dev/null | grep '"level": "ERROR"' | tail -3 >&2 || true
+        log "The API retries automatically for about 8 minutes — waiting..."
+      elif [ $(( (i - FAILED_AT) * 5 )) -ge 480 ]; then
+        break  # retries exhausted
+      fi
+    fi
+    [ $((i % 6)) -eq 0 ] && log "  still ${STATE:-starting} ($((i * 5)) s)..."
+    sleep 5
+  done
+  case "$STATE" in
+    loaded) log "Voice model loaded." ;;
+    failed)
+      warn "The voice model could not be loaded. A network error means the VM cannot reach huggingface.co. After fixing the cause: $COMPOSE restart api" ;;
+    *) warn "The model is still loading — it will be ready shortly. Check: curl -s http://127.0.0.1:8000/health" ;;
+  esac
 fi
 
-# --- wait for health -------------------------------------------------------
-log "Waiting for the API (up to 180 s) at http://127.0.0.1:8000/health ..."
-for _ in $(seq 1 36); do
-  if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
-    log "API is up."
-    break
+# --- reference clips ---------------------------------------------------------
+add_voice() { # $1 = source file, $2 = voice id
+  local src dir base out seconds
+  src="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+  dir="$(dirname "$src")"; base="$(basename "$src")"
+  out="api/reference/$2.wav"
+  log "Converting $base -> $out (48 kHz, mono, 16-bit) with the API image's ffmpeg..."
+  # Runs as root in the container: your file may sit in a private folder
+  # (e.g. /root). The result is then handed to the API's user (10001).
+  $DOCKER run --rm --user 0:0 \
+    -v "$dir:/in:ro" -v "$REPO_DIR/api/reference:/out" \
+    --entrypoint ffmpeg "$API_IMAGE" \
+    -hide_banner -loglevel error -y -i "/in/$base" -ac 1 -ar 48000 -sample_fmt s16 "/out/$2.wav" \
+    || die "ffmpeg could not convert $1"
+  $SUDO chown 10001:10001 "$out"
+  $SUDO chmod 0640 "$out"
+  seconds="$($DOCKER run --rm -v "$REPO_DIR/api/reference:/ref:ro" --entrypoint ffprobe "$API_IMAGE" \
+    -v error -show_entries format=duration -of default=nw=1:nk=1 "/ref/$2.wav" 2>/dev/null | cut -d. -f1)"
+  log "$out ready (${seconds:-?} s)."
+  if [ -n "$seconds" ] && [ "$seconds" -lt 10 ]; then
+    warn "That clip is under 10 s — cloning quality will be poor. 10-60 s of clean speech is better."
   fi
-  sleep 5
-done
-curl -fsS http://127.0.0.1:8000/health || warn "API did not answer /health yet — check: $COMPOSE logs api"
-curl -fsS http://127.0.0.1:8000/v1/voices || true
+}
+[ -z "$VOICE_US" ] || add_voice "$VOICE_US" mubashir-en-us
+[ -z "$VOICE_GB" ] || add_voice "$VOICE_GB" mubashir-en-gb
 
+# --- self-test ---------------------------------------------------------------
+# One real synthesis through POST /v1/tts (the same queue as every other
+# request): proves the voice works, and absorbs the one-time warm-up of the
+# first generation after a start (~20 s measured on 4 CPU cores), so the
+# first click in the web UI is not the slow one.
+self_test() { # $1 = voice id
+  local key out stats code seconds bytes
+  key="$(grep '^XPLOCLONE_API_KEY=' .env | cut -d= -f2-)"
+  out="$(mktemp)"
+  log "Self-test: synthesising one sentence with $1 (first one after a start is slow)..."
+  stats="$(curl -sS -o "$out" -w '%{http_code} %{time_total}' --max-time 600 \
+    -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
+    -d "{\"voice_id\":\"$1\",\"text\":\"Hello. This is a quick test of the voice.\",\"format\":\"wav\"}" \
+    http://127.0.0.1:8000/v1/tts 2>/dev/null || echo "000 0")"
+  code="${stats%% *}"; seconds="${stats##* }"
+  bytes="$(wc -c < "$out" | tr -d ' ')"
+  rm -f "$out"
+  if [ "$code" = "200" ] && [ "$bytes" -gt 44 ]; then
+    # 24 kHz, 16-bit mono WAV: 48,000 bytes per second after the 44-byte header.
+    log "Self-test passed: $(awk -v b="$bytes" 'BEGIN {printf "%.1f", (b - 44) / 48000}') s of audio in ${seconds%.*} s."
+  else
+    warn "Self-test failed (HTTP $code). Check: $COMPOSE logs api"
+  fi
+}
+SELF_TESTED=0
+for v in mubashir-en-us mubashir-en-gb; do
+  if [ "$SELF_TESTED" -eq 0 ] && curl -fsS http://127.0.0.1:8000/v1/voices 2>/dev/null \
+      | grep -q "\"voice_id\":\"$v\"[^}]*\"status\":\"loaded\""; then
+    self_test "$v"; SELF_TESTED=1
+  fi
+done
+
+# --- summary -----------------------------------------------------------------
 echo
 log "Done. Mode: $MODE"
-log "Web UI:  http://localhost:3000/login"
-log "API:     http://127.0.0.1:8000/health"
+curl -fsS http://127.0.0.1:8000/v1/voices 2>/dev/null \
+  | grep -o '"voice_id":"[a-z-]*"[^}]*"status":"[a-z]*"' \
+  | sed 's/"voice_id":"\([a-z-]*\)".*"status":"\([a-z]*\)"/[xploclone]   voice \1: \2/' || true
+VM_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+if [ "$LAN" -eq 1 ] || grep -q '^XPLOCLONE_WEB_BIND=0.0.0.0' .env; then
+  log "Web UI (from any PC on your network): http://${VM_IP:-<this-vm-ip>}:3000/login"
+else
+  log "Web UI on this machine: http://localhost:3000/login"
+  log "From another PC, either re-run with --lan, or tunnel over SSH:"
+  log "    ssh -L 3000:127.0.0.1:3000 $(id -un)@${VM_IP:-<this-vm-ip>}   then open http://localhost:3000/login"
+fi
+log "API (this machine only): http://127.0.0.1:8000/health"
 if [ -n "$WEB_PASSWORD" ]; then
   echo
   echo "  *** SAVE THIS — it is printed once and never stored in plaintext ***"
   echo "  Web UI password: $WEB_PASSWORD"
   echo
+else
+  log "Web password: the one printed by your first install (forgot it? bash install.sh --reset-password)."
 fi
-log "Next: place reference clips in api/reference/ (mubashir-en-us.wav, mubashir-en-gb.wav), then restart: $COMPOSE restart api"
+if [ -z "$VOICE_US$VOICE_GB" ] && ! curl -fsS http://127.0.0.1:8000/v1/voices 2>/dev/null | grep -q '"status":"loaded"'; then
+  log "Next: add your voice — web UI → Voices → Upload your recording (or: bash install.sh --voice FILE)"
+fi
 log "Docs: docs/INSTALL.md, docs/USER-GUIDE.md, docs/TROUBLESHOOTING.md"

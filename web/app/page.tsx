@@ -109,6 +109,11 @@ function GenerateInner() {
   const [confirmClear, setConfirmClear] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
+  // True once the owner picked a voice (click, ?voice=, history). Until
+  // then, a pre-selected voice that is unavailable is swapped for the
+  // first ready one — otherwise a fresh install with only the US clip
+  // opened on the unavailable British voice with Generate disabled.
+  const voiceChosenRef = useRef(false);
 
   const loadVoices = useCallback(async () => {
     setVoicesState("loading");
@@ -120,6 +125,14 @@ function GenerateInner() {
       const list = (d.voices ?? []) as Voice[];
       setVoices(list.length > 0 ? list : FALLBACK_VOICES);
       setVoicesState("ok");
+      if (!voiceChosenRef.current) {
+        const ready = list.find((v) => v.status === "loaded");
+        setVoiceId((current) =>
+          list.find((v) => v.voice_id === current)?.status === "loaded" || !ready
+            ? current
+            : ready.voice_id,
+        );
+      }
     } catch {
       setVoices(FALLBACK_VOICES);
       setVoicesState("error");
@@ -140,7 +153,10 @@ function GenerateInner() {
   // Voices page links here with ?voice=mubashir-en-us to pre-select a voice.
   useEffect(() => {
     const v = searchParams.get("voice");
-    if (v === "mubashir-en-us" || v === "mubashir-en-gb") setVoiceId(v);
+    if (v === "mubashir-en-us" || v === "mubashir-en-gb") {
+      voiceChosenRef.current = true;
+      setVoiceId(v);
+    }
   }, [searchParams]);
 
   function showToast(msg: string) {
@@ -177,7 +193,10 @@ function GenerateInner() {
 
   function loadHistoryEntry(h: HistoryEntry) {
     setText(h.text.slice(0, MAX_CHARS));
-    if (h.voice_id === "mubashir-en-us" || h.voice_id === "mubashir-en-gb") setVoiceId(h.voice_id);
+    if (h.voice_id === "mubashir-en-us" || h.voice_id === "mubashir-en-gb") {
+      voiceChosenRef.current = true;
+      setVoiceId(h.voice_id);
+    }
     if (h.preset === "natural" || h.preset === "warm" || h.preset === "firm" || h.preset === "default") {
       pickPreset(h.preset);
     }
@@ -393,7 +412,11 @@ function GenerateInner() {
             {voiceUnavailable && (
               <p className="text-sm text-amber-700">
                 This voice is unavailable — no reference recording on the server yet.
-                Record the set in <code className="rounded bg-amber-100 px-1">docs/recording-scripts/</code> to enable it.
+                Upload a recording of your voice on the{" "}
+                <a href="/voices" className="font-medium underline">
+                  Voices
+                </a>{" "}
+                page to enable it.
               </p>
             )}
           </div>
@@ -509,7 +532,10 @@ function GenerateInner() {
                     <button
                       key={v.voice_id}
                       type="button"
-                      onClick={() => setVoiceId(v.voice_id)}
+                      onClick={() => {
+                        voiceChosenRef.current = true;
+                        setVoiceId(v.voice_id);
+                      }}
                       disabled={!loaded}
                       aria-pressed={active}
                       title={loaded ? v.description : "Unavailable — no reference recording on the server yet."}

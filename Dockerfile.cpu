@@ -15,7 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     HF_HOME=/app/.cache/huggingface
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates ffmpeg libsndfile1 \
+    curl ca-certificates ffmpeg git libsndfile1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r appuser -g 10001 && useradd -r -u 10001 -g appuser appuser \
     && mkdir -p /app/.cache/huggingface /app/api/reference \
@@ -25,7 +25,10 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /uvx /bin/
 
 WORKDIR /app
 # CPU torch: install the CPU wheels first, then the rest of the lock
-# without torch/torchaudio (they are already satisfied). The uv.lock
+# without torch/torchaudio (they are already satisfied). git is needed:
+# chatterbox pulls resemble-perth from GitHub. Perth is pinned to the
+# same commit as uv.lock (chatterbox itself asks for Perth's moving
+# @master branch, so an unpinned CPU build would differ day to day). The uv.lock
 # pins the CUDA wheels for the GPU image; the CPU image deliberately
 # does NOT use it for torch — see docs/PC-REQUIREMENTS.md.
 COPY pyproject.toml ./
@@ -35,9 +38,16 @@ RUN uv pip install --system --python 3.14.10 \
     && uv pip install --system --python 3.14.10 \
       "fastapi==0.162.0" "uvicorn[standard]==0.54.0" "pydantic==2.14.2" \
       "chatterbox-tts @ git+https://github.com/resemble-ai/chatterbox.git@5de7a54aa4e5e2baadb0182dde554908b48b85c2" "huggingface-hub==1.33.0" \
+      "resemble-perth @ git+https://github.com/resemble-ai/Perth.git@ff1c8ac55a976971245cdd53c18d6131ca00d993" \
       "soundfile==0.14.0" "numpy==2.5.4" "httpx==0.28.1"
 
 COPY api/ ./api/
+
+# numba (used by librosa, which chatterbox imports) writes a compile cache
+# next to the installed package by default. site-packages is read-only for
+# appuser, so model load failed with "cannot cache function '__o_fold': no
+# locator available" (found 2026-12-02 in the first real CPU install run).
+ENV NUMBA_CACHE_DIR=/tmp/numba-cache
 
 USER appuser
 EXPOSE 8000

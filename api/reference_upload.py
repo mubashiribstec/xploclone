@@ -1,0 +1,160 @@
+"""Replace a voice's reference clip from an uploaded recording.
+
+Design change (2026-12-02, owner request: "add my voice later through the
+web portal"). PLAN-v2 §2.1 still holds where it matters: there are exactly
+three hardcoded voices, all the owner's, and no endpoint creates a voice.
+What is new is that the owner — logged in to the web UI, which calls the
+API with the admin key — can replace the reference recording of one of the
+two English voices instead of copying a WAV onto the server.
+
+Guards:
+- only ``mubashir-en-us`` / ``mubashir-en-gb``; Urdu is refused (its engine
+  is gated — no reference is accepted for a voice that cannot be served);
+- the caller must confirm the recording is their own voice
+  (``X-Own-Voice-Confirmed: true``);
+- the ``AUD-20261023*`` recordings (other people) are refused by name;
+- size, duration and decodability are checked; the clip is converted
+  server-side with ffmpeg to 48 kHz, 16-bit, mono WAV and swapped in
+  atomically, so a synthesis never reads a half-written file.
+
+The uploaded audio is never logged and never kept outside the reference
+folder (the temporary input file is deleted).
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .voices import ENGLISH_VOICE_IDS, URDU_VOICE_ID
+
+MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # a 10-minute voice note is ~5 MB of opus
+MIN_SECONDS = 5.0
+MAX_SECONDS = 600.0
+FFMPEG_TIMEOUT_S = 120
+REFUSED_NAME_PREFIXES = ("AUD-20261023",)
+
+
+class UploadRejected(Exception):
+    """Maps to an HTTP error with a stable ``code``."""
+
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+def check_voice(voice_id: str) -> None:
+    if voice_id == URDU_VOICE_ID:
+        raise UploadRejected(
+            503,
+            "engine_unavailable",
+            "The Urdu engine is not available yet (docs/URDU-SPIKE.md), so no Urdu "
+            "reference is accepted. No fallback voice is used.",
+        )
+    if voice_id not in ENGLISH_VOICE_IDS:
+        raise UploadRejected(
+            400,
+            "unknown_voice",
+            f"Unknown voice_id: {voice_id}. Uploads: mubashir-en-us, mubashir-en-gb.",
+        )
+
+
+def check_filename(filename: str) -> None:
+    base = os.path.basename(filename or "")
+    if base.startswith(REFUSED_NAME_PREFIXES):
+        raise UploadRejected(
+            400,
+            "refused_recording",
+            "This recording is someone else's voice (AUD-20261023). Only upload "
+            "recordings of your own voice.",
+        )
+
+
+def _ffmpeg_paths() -> tuple[str, str]:
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg or not ffprobe:
+        raise UploadRejected(
+            503, "converter_unavailable", "ffmpeg is not installed on the API server."
+        )
+    return ffmpeg, ffprobe
+
+
+def probe_seconds(ffprobe: str, path: Path) -> float:
+    out = subprocess.run(
+        [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        capture_output=True,
+        text=True,
+        timeout=FFMPEG_TIMEOUT_S,
+        check=False,
+    )
+    try:
+        return float(out.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def replace_reference(ref_dir: Path, voice_id: str, data: bytes) -> float:
+    """Convert ``data`` and atomically install it as ``<voice_id>.wav``.
+
+    Returns the clip duration in seconds. Blocking (runs ffmpeg) — call it
+    off the event loop. Raises ``UploadRejected`` on any refusal.
+    """
+    check_voice(voice_id)
+    if not data:
+        raise UploadRejected(400, "empty_upload", "The uploaded file is empty.")
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise UploadRejected(
+            413, "too_large", f"Recording is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
+        )
+    ffmpeg, ffprobe = _ffmpeg_paths()
+    ref_dir.mkdir(parents=True, exist_ok=True)
+    final = ref_dir / f"{voice_id}.wav"
+    with tempfile.TemporaryDirectory(prefix="xploclone-upload-") as tmp:
+        src = Path(tmp) / "input"
+        src.write_bytes(data)
+        # Converted file is written inside ref_dir (same filesystem) so the
+        # final os.replace is atomic.
+        fd, partial_name = tempfile.mkstemp(prefix=f".{voice_id}.", suffix=".wav", dir=ref_dir)
+        os.close(fd)
+        partial = Path(partial_name)
+        try:
+            result = subprocess.run(
+                [
+                    ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+                    "-vn", "-ac", "1", "-ar", "48000", "-sample_fmt", "s16", "-f", "wav",
+                    str(partial),
+                ],
+                capture_output=True,
+                timeout=FFMPEG_TIMEOUT_S,
+                check=False,
+            )  # fmt: skip
+            if result.returncode != 0 or partial.stat().st_size <= 44:
+                raise UploadRejected(
+                    400,
+                    "not_audio",
+                    "Could not read that file as audio. Try wav, mp3, m4a or opus.",
+                )
+            seconds = probe_seconds(ffprobe, partial)
+            if seconds < MIN_SECONDS:
+                raise UploadRejected(
+                    400,
+                    "too_short",
+                    f"Recording is {seconds:.1f} s; at least {MIN_SECONDS:.0f} s of speech is "
+                    "needed (10-60 s of clean speech works best).",
+                )
+            if seconds > MAX_SECONDS:
+                raise UploadRejected(
+                    400, "too_long", f"Recording is longer than {MAX_SECONDS / 60:.0f} minutes."
+                )
+            partial.chmod(0o644)
+            os.replace(partial, final)
+            return seconds
+        except subprocess.TimeoutExpired as exc:
+            raise UploadRejected(400, "not_audio", "Converting the recording timed out.") from exc
+        finally:
+            partial.unlink(missing_ok=True)

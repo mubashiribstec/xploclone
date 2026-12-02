@@ -6,11 +6,13 @@ import { Badge, CopyButton } from "@/components/ui";
 // copy the endpoint URL and a curl example (no secret in either).
 export default function KeysPage() {
   const apiKeySet = Boolean(process.env.XPLOCLONE_API_KEY);
-  const apiHashSet = Boolean(process.env.XPLOCLONE_API_KEY_HASH);
   const webPasswordSet = Boolean(process.env.XPLOCLONE_WEB_PASSWORD_HASH);
   const sessionSecretSet = Boolean(process.env.XPLOCLONE_WEB_SESSION_SECRET);
 
-  const rows: { name: string; configured: boolean; note: string }[] = [
+  // configured === null: held by the API container only. The web container
+  // never receives the hash (docker-compose.yml, m13), so it cannot tell —
+  // it used to say "Not configured", which looked like a broken install.
+  const rows: { name: string; configured: boolean | null; note: string }[] = [
     {
       name: "Admin API key (XPLOCLONE_API_KEY)",
       configured: apiKeySet,
@@ -18,8 +20,8 @@ export default function KeysPage() {
     },
     {
       name: "Admin API key hash (XPLOCLONE_API_KEY_HASH)",
-      configured: apiHashSet,
-      note: "SHA-256 hex the API compares against. Generate with: python -c \"import hashlib; print(hashlib.sha256(b'YOUR_KEY').hexdigest())\"",
+      configured: null,
+      note: "Held by the API server only (the web UI never receives it). If the Admin API key above works, this is set. SHA-256 hex the API compares against. Generate with: python -c \"import hashlib; print(hashlib.sha256(b'YOUR_KEY').hexdigest())\"",
     },
     {
       name: "Web UI password hash (XPLOCLONE_WEB_PASSWORD_HASH)",
@@ -54,8 +56,8 @@ export default function KeysPage() {
           <article key={r.name} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
             <div className="flex items-start justify-between gap-2">
               <h2 className="text-sm font-semibold">{r.name}</h2>
-              <Badge tone={r.configured ? "green" : "red"}>
-                {r.configured ? "Configured" : "Not configured"}
+              <Badge tone={r.configured === null ? "grey" : r.configured ? "green" : "red"}>
+                {r.configured === null ? "API server only" : r.configured ? "Configured" : "Not configured"}
               </Badge>
             </div>
             <p className="mt-2 text-sm text-zinc-600">{r.note}</p>

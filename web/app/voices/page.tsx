@@ -13,9 +13,91 @@ type Voice = {
   description: string;
 };
 
+// Upload a recording of the owner's OWN voice as an English voice's
+// reference clip (design change 2026-12-02 — owner request). Voices are
+// still the 3 hardcoded ones: nothing here creates a voice, and Urdu is
+// refused server-side. Guards: api/reference_upload.py.
+function ReferenceUpload({ voiceId, onDone }: { voiceId: string; onDone: () => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [own, setOwn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [inputKey, setInputKey] = useState(0); // remount clears the chosen file
+
+  async function upload() {
+    if (!file || !own) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const res = await fetch(`/api/voices/${encodeURIComponent(voiceId)}/reference`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          "X-Own-Voice-Confirmed": "true",
+          "X-Upload-Filename": encodeURIComponent(file.name),
+        },
+        body: file,
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setMsg({ ok: true, text: `Saved — ${d.duration_s} s of audio. This voice now uses your recording.` });
+        setFile(null);
+        setOwn(false);
+        setInputKey((k) => k + 1);
+        onDone();
+      } else {
+        const message = typeof d.detail === "string" ? d.detail : d.detail?.message;
+        setMsg({ ok: false, text: message ?? `Upload failed (HTTP ${res.status}).` });
+      }
+    } catch {
+      setMsg({ ok: false, text: "Upload failed — could not reach the server." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-4 space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-700">
+      <p className="font-medium text-zinc-900">Upload your recording</p>
+      <p className="text-zinc-600">
+        10–60 s of your own clear speech works best (wav, mp3, m4a, opus; max 25 MB). Replaces
+        this voice&apos;s current recording.
+      </p>
+      <input
+        key={inputKey}
+        type="file"
+        accept="audio/*,.opus,.ogg,.m4a,.mp3,.wav"
+        aria-label={`Recording for ${voiceId}`}
+        onChange={(e) => {
+          setFile(e.target.files?.[0] ?? null);
+          setMsg(null);
+        }}
+        className="block w-full text-xs file:mr-3 file:rounded-md file:border-0 file:bg-zinc-900 file:px-3 file:py-1.5 file:text-white"
+      />
+      <label className="flex items-start gap-2">
+        <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} className="mt-0.5" />
+        <span>This recording is my own voice.</span>
+      </label>
+      <button
+        type="button"
+        onClick={() => void upload()}
+        disabled={!file || !own || busy}
+        className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-1.5 font-medium text-zinc-800 hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {busy ? "Uploading…" : "Upload recording"}
+      </button>
+      {msg && (
+        <p role={msg.ok ? "status" : "alert"} className={msg.ok ? "text-green-700" : "text-red-700"}>
+          {msg.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 // Voices page: the 3 hardcoded voices, with live status from the API
-// via the /api/voices proxy. No voice can be created, deleted, or
-// uploaded here — by design (PLAN-v2 §2.1).
+// via the /api/voices proxy. No voice can be created or deleted here
+// (PLAN-v2 §2.1); the English voices accept the owner's own recording.
 export default function VoicesPage() {
   const router = useRouter();
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -51,7 +133,7 @@ export default function VoicesPage() {
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Voices</h1>
           <p className="mt-1 text-sm text-zinc-600">
             Only Mubashir Ali&apos;s voice, in three variants at most. No other voice can be
-            added — there is no upload or create endpoint.
+            added — you can only upload your own recording for the English voices.
           </p>
         </div>
         <button
@@ -118,6 +200,7 @@ export default function VoicesPage() {
                     {loaded ? "Use this voice →" : "Unavailable — no recording yet"}
                   </button>
                 )}
+                {!isUrdu && <ReferenceUpload voiceId={v.voice_id} onDone={() => void load()} />}
               </article>
             );
           })}
@@ -131,7 +214,7 @@ export default function VoicesPage() {
       )}
       <p className="mt-6 text-sm text-zinc-600">
         A voice reports <code className="rounded bg-zinc-100 px-1">unavailable</code> until
-        its reference recording is on the server (see{" "}
+        its reference recording is on the server — upload one above (what to record:{" "}
         <code className="rounded bg-zinc-100 px-1">docs/recording-scripts/</code>). Urdu
         reports unavailable until the gated spike in{" "}
         <code className="rounded bg-zinc-100 px-1">docs/URDU-SPIKE.md</code> passes.
