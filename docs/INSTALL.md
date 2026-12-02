@@ -9,6 +9,7 @@ bash install.sh --voice ~/my-voice-note.opus   # add YOUR voice as the US refere
 bash install.sh --voice-gb FILE                # ... and/or the British one
 bash install.sh --cpu | --gpu                  # force a mode
 bash install.sh --reset-password               # forgot the web password
+bash install.sh --urdu | --no-urdu             # optional Urdu engine (docs/URDU-ENGINE.md)
 bash install.sh --check-only | --dry-run       # look, change nothing
 bash install.sh --yes                          # never ask (unattended)
 ```
