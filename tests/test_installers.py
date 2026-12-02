@@ -34,3 +34,15 @@ def test_both_installers_refuse_the_aud_recordings_and_restrict_env() -> None:
     assert "chmod 600 .env" in SH
     assert "icacls .env /inheritance:r" in PS1
     assert "UTF8Encoding $false" in PS1  # no BOM on Windows PowerShell 5.1
+
+
+def test_docker_install_script_is_pinned_and_checksummed() -> None:
+    # audit P2: get.docker.com was piped to `sh` as root, unverified.
+    commit = re.search(r'^DOCKER_INSTALL_COMMIT="([0-9a-f]{40})"$', SH, re.M)
+    sha = re.search(r'^DOCKER_INSTALL_SHA256="([0-9a-f]{64})"$', SH, re.M)
+    assert commit and sha
+    body = SH[SH.index("install_docker() {") :]
+    body = body[: body.index("\n}\n")]
+    assert "https://get.docker.com" not in body
+    assert "docker/docker-install/$DOCKER_INSTALL_COMMIT/install.sh" in body
+    assert body.index('!= "$DOCKER_INSTALL_SHA256"') < body.index('sh "$script"')
