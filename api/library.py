@@ -20,12 +20,22 @@ import json
 import os
 import threading
 import time
-import uuid
 import wave
 from pathlib import Path
 from typing import Any
 
 _LOCK = threading.Lock()
+_last_id_ns = 0
+
+
+def _next_id() -> str:
+    """Strictly increasing, time-ordered id. A millisecond timestamp + random
+    suffix (first version) ordered items saved in the same millisecond
+    randomly, so "oldest first" pruning was not guaranteed."""
+    global _last_id_ns
+    now = max(time.time_ns(), _last_id_ns + 1)
+    _last_id_ns = now
+    return f"{now:020d}"
 
 
 def pcm16_wav(pcm16: bytes, sample_rate: int) -> bytes:
@@ -68,8 +78,8 @@ class Library:
         """Store one generation; returns its id (None when disabled / failed)."""
         if not self.enabled or not pcm16:
             return None
-        item_id = f"{int(time.time() * 1000):013d}{uuid.uuid4().hex[:6]}"  # sorts by time
         with _LOCK:
+            item_id = _next_id()
             try:
                 self.root.mkdir(parents=True, exist_ok=True)
                 wav_path = self.root / f"{item_id}.wav"
