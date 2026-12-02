@@ -3,18 +3,67 @@
 ## One-click (recommended)
 
 ```bash
-./install.sh            # auto: GPU if nvidia-smi works, else CPU
-./install.sh --gpu      # GPU mode (Turbo, CUDA 13.0)
-./install.sh --cpu      # CPU mode (Nano, file generation only)
-./install.sh --check-only   # preflight only, changes nothing
-./install.sh --dry-run      # show what would run, do not run Docker
+bash install.sh              # auto: GPU if nvidia-smi works, else CPU
+bash install.sh --lan        # also open the web UI to your local network
+bash install.sh --voice ~/my-voice-note.opus   # add YOUR voice as the US reference clip
+bash install.sh --voice-gb FILE                # ... and/or the British one
+bash install.sh --cpu | --gpu                  # force a mode
+bash install.sh --reset-password               # forgot the web password
+bash install.sh --check-only | --dry-run       # look, change nothing
+bash install.sh --yes                          # never ask (unattended)
 ```
 
-Then open **http://localhost:3000/login**. The installer prints the
-web password **once** — save it. It is never written to disk in
-plaintext. After login, Generate works only once reference clips are
-in place (below); until then voices report "unavailable", which is
-correct.
+The installer prints the web password **once** — save it. It is never
+written to disk in plaintext. Re-running is safe: secrets in `.env` are
+kept, images rebuild from cache, the downloaded model stays in a Docker
+volume.
+
+### CPU-only Linux VM (e.g. on VMware ESXi) — step by step
+
+1. **VM size:** 4+ vCPUs (8 better), 8+ GB RAM (16 better), 25+ GB disk.
+   Ubuntu 22.04/24.04 or Debian 12 are the easiest; RHEL-family works too.
+2. **ESXi CPU setting:** CPU mode is much faster with AVX2. If the
+   installer warns that AVX2 is missing, the VM's **EVC mode** is hiding
+   it: power the VM off, set EVC (VM → Edit Settings → CPU, or the
+   cluster's EVC setting) to your host's CPU generation or disable it,
+   power on, re-run.
+3. **Get the code** (the repo is private, so use your GitHub login —
+   an SSH key or a personal access token):
+   ```bash
+   sudo apt-get update && sudo apt-get install -y git   # Debian/Ubuntu
+   git clone https://github.com/mubashiribstec/xploclone.git
+   cd xploclone
+   ```
+4. **Install** (Docker is installed for you if missing — it asks first):
+   ```bash
+   bash install.sh --lan --voice ~/PTT-20261030-WA0006_2_1yfz.opus
+   ```
+   First run: ~10-20 min for the build plus the ~1 GB model download.
+   It waits until the model is loaded and prints the URL.
+5. **Open** `http://<vm-ip>:3000/login` from your PC and log in with the
+   printed password.
+
+Without `--lan` the web UI listens only on the VM itself; from your PC
+use an SSH tunnel instead (`ssh -L 3000:127.0.0.1:3000 you@<vm-ip>`,
+then `http://localhost:3000/login`). `--lan` serves plain http on your
+network — fine for a private LAN, never for the internet. The API
+(port 8000) is never exposed, with or without `--lan`.
+
+Only ever pass **your own** recordings to `--voice`. The installer
+refuses the `AUD-20261023*` files (other people).
+
+### What was tested (2026-12-02)
+
+End to end in a CPU-only Linux container (4 cores, 16 GB, Docker 29.9,
+Compose 5.6): image builds, `.env`, startup, background model download,
+`--voice` conversion, `/health`, web login (Chromium, over the machine's
+network IP) and a real Chatterbox Nano synthesis. A fresh install from
+built images took 60 s to a passing self-test. A restart with **no
+network at all** loads the cached model (VM reboots are safe), and a
+failed first download (Hugging Face rate limit, seen in testing) is
+retried automatically for ~8 minutes. Not testable there: the Docker auto-install step (Docker was
+preinstalled) and a real ESXi VM. Earlier versions of this installer
+had never completed a run — see `docs/BUILD-LOG.md` (2026-12-02).
 
 Windows (PowerShell 5.1+, Docker Desktop with WSL 2):
 ```powershell
@@ -26,11 +75,12 @@ Or double-click `install.bat`. **Windows installer is NOT tested**
 the tested path. If it fails, use the manual install below and report
 the exact error.
 
-What the installer does: checks Docker + Compose, checks for an
-NVIDIA GPU (warns, does not fail, if none), creates `.env` with fresh
-random secrets (API key + hash, web password hash, session secret),
-creates `api/reference/`, runs the right compose profile, and waits
-for `http://127.0.0.1:8000/health` (up to 180 s).
+What the installer does: preflight (cores, RAM, disk, AVX2, GPU),
+installs Docker + Compose if missing (Linux, asks first), creates `.env`
+with fresh random secrets (API key + hash, web password hash, session
+secret), creates `api/reference/`, runs the right compose profile,
+waits for `http://127.0.0.1:8000/health`, and in CPU mode waits until
+the model reports `engine_state: loaded`.
 
 ## Manual install
 

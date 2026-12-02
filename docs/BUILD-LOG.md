@@ -2,6 +2,65 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## One-click CPU install made to work (2026-12-02, Claude Code)
+
+Owner request: one-click install on a CPU-only Linux VM on VMware ESXi.
+The installer had never completed a run anywhere ("full Docker run NOT
+tested" below). Running it for real in a CPU-only Linux container with
+Docker 29.9 / Compose 5.6 found six blockers, each fixed and re-run:
+
+| # | Failure (as found) | Fix |
+|---|---|---|
+| 1 | `./install.sh` → Permission denied (file was mode 644 in git) | executable bit set |
+| 2 | Compose rejected both files: `start-period` is not a key (it is `start_period`) | renamed |
+| 3 | CPU override `devices: []` was MERGED, not replaced — the CPU run still reserved an NVIDIA GPU | `devices: !reset []` (Compose 2.24+, checked by the installer) |
+| 4 | Web image: `COPY /app/public` — `web/public/` did not exist | `web/public/.gitkeep` |
+| 5 | API images (CPU and GPU) had no `git`, needed for chatterbox's git dependency (resemble-perth); the CPU build also floated Perth on `@master` | `git` added to both; CPU build pins Perth to the uv.lock commit `ff1c8ac` |
+| 6 | Model load failed in the container: numba (via librosa) could not write its cache into read-only site-packages | `NUMBA_CACHE_DIR=/tmp/numba-cache` in both images |
+
+Also found and fixed on the way:
+- `.env` was written with an EMPTY Nano revision, which overrides the
+  pinned default and silently unpins the model download (re-runs fill it in).
+- A blocking startup warmup on CPU could outlast the container
+  healthcheck (web never starts): warmup now runs in the background, with
+  a load lock (no double load) and `engine_state` in `/health`.
+- LAN access (VM browsed from a PC): web port was localhost-only, and the
+  `Secure` session cookie is dropped by browsers over plain http, so
+  login looped. Verified in Chromium against the VM's network IP:
+  before — stays on /login, no cookie; with `--lan` — logged in.
+- Web UI pre-selected the British voice even when only the US clip
+  existed (Generate disabled). It now picks the first ready voice.
+- Every API start asked Hugging Face for the pinned snapshot, even when
+  it was cached, so a VM reboot before the network was up (or an HF rate
+  limit — HTTP 429 hit during testing) failed the load. A pinned snapshot
+  already on disk now loads with no network call (verified: container
+  with `--network none` → `engine_state: loaded`, 0 errors), and the
+  background warmup retries a failed load with backoff (~7.5 min).
+
+New installer: auto-installs Docker on Linux (asks first), RAM / disk /
+AVX2 / Compose-version checks, `--lan`, `--voice FILE` (converts any
+recording with the image's ffmpeg; refuses `AUD-20261023*`),
+`--reset-password`, `--yes`, waits for `engine_state: loaded`, and ends
+with a self-test synthesis. shellcheck clean.
+
+Measured (CPU-only, 4 cores, 16 GB, AVX2; Chatterbox Nano; synthetic flite
+reference voice — no real person's voice was used):
+- `POST /v1/tts`: first request after a start 21.3 s for 4.5 s of audio
+  (one-time warm-up); next 5.7 s for 5.0 s of audio (RTF ≈ 1.15).
+- `WS /v1/tts/stream` with real torchaudio 24 → 8 kHz resampling: 240
+  frames of exactly 160 bytes, RTF 1.31, TTFA 6.3 s (the text was one
+  chunk, so first audio = whole synthesis); repeat request: cache hit,
+  rtf null.
+- Browser e2e over the network IP: login → US voice pre-selected →
+  Generate → playable WAV.
+- Fresh install (images pre-built, empty model volume): 60 s from
+  `bash install.sh --yes --lan --voice FILE` to a passing self-test
+  (2.4 s of audio in 16 s — the one-time first generation).
+
+Not tested: the Docker auto-install step (Docker was preinstalled), a
+real ESXi VM, GPU mode. Audio quality / intelligibility was not judged
+(synthetic reference, no listener).
+
 ## Audit-fix entry (2026-10-30, after AUDIT-BUILD-v1.md — 0 Critical, 7 Major, 18 Minor)
 
 All 7 Majors fixed, all 18 Minors fixed except where noted. Head before fixes:
