@@ -180,6 +180,8 @@ if ($Urdu) {
   Set-EnvKey "COMPOSE_PROFILES" "urdu"
   Set-EnvKey "XPLOCLONE_URDU_URL" "http://urdu:8001"
   Set-EnvKey "XPLOCLONE_URDU_THREADS" "$cores"
+  # Shared secret API <-> Urdu container (audit P2); kept if already set.
+  if (-not (Get-EnvKey "XPLOCLONE_URDU_TOKEN")) { Set-EnvKey "XPLOCLONE_URDU_TOKEN" (HexSecret 32) }
 } elseif ((Get-EnvKey "COMPOSE_PROFILES") -like "*urdu*") {
   if ($NoUrdu) {
     Set-EnvKey "COMPOSE_PROFILES" ""

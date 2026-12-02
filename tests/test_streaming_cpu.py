@@ -8,6 +8,7 @@ parse from the environment; Nano wiring must pass the pinned repo
 through snapshot_download.
 """
 
+import json
 import os
 import time
 
@@ -294,6 +295,67 @@ def test_mid_stream_failure_is_visible_to_a_real_http_client(client, monkeypatch
                 assert r.status_code == 200  # already sent before the failure
                 for _ in r.iter_bytes():
                     pass
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
+
+
+def test_streaming_stops_when_the_client_hangs_up(client, monkeypatch) -> None:
+    """Audit P2: a pcm16 stream must stop synthesising (and free the slot)
+    when the client disconnects — real uvicorn server, real socket close."""
+    import socket
+    import threading
+
+    import uvicorn
+
+    import api.main as main
+    from api.audio import sine_pcm16
+    from api.engine import REGISTRY
+    from api.metrics import METRICS
+
+    main.AUDIO_CACHE.clear()
+    calls = {"n": 0}
+
+    def slow_one(voice_id, chunk, prosody=None):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        time.sleep(0.3)
+        return sine_pcm16(0.1)
+
+    monkeypatch.setattr(REGISTRY, "synthesize_one", slow_one)
+    gone_before = METRICS.errors_total["mubashir-en-us:client_disconnected"]
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    server = uvicorn.Server(
+        uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="critical")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.05)
+        text = " ".join(f"This is sentence number {i} of a long passage." for i in range(20))
+        body = json.dumps({"voice_id": "mubashir-en-us", "text": text, "format": "pcm16"})
+        conn = socket.create_connection(("127.0.0.1", port))
+        conn.sendall(
+            (
+                "POST /v1/tts HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\n"
+                f"Authorization: {AUTH['Authorization']}\r\nContent-Length: {len(body)}\r\n\r\n"
+            ).encode()
+            + body.encode()
+        )
+        assert b"200 OK" in conn.recv(4096)  # first sentence arrived
+        conn.close()  # hang up mid-stream
+        for _ in range(60):
+            if not main.synthesis_queue.snapshot()["busy"]:
+                break
+            time.sleep(0.1)
+        assert main.synthesis_queue.snapshot()["busy"] is False
+        assert calls["n"] < 20  # stopped early, not synthesised for nobody
+        assert METRICS.errors_total["mubashir-en-us:client_disconnected"] == gone_before + 1
     finally:
         server.should_exit = True
         thread.join(timeout=5)

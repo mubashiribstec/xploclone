@@ -367,7 +367,14 @@ def _speech_key(
     # Prosody is part of the key (review fix 2026-11-08): without it a
     # "firm" request was answered with a cached "natural" render — a
     # silent substitution. POST /v1/tts's cache already keys on it.
-    return (text, voice, language or "", REGISTRY.engine_name, clip, prosody.cache_fragment())
+    return (
+        text,
+        voice,
+        language or "",
+        REGISTRY.engine_label(voice),
+        clip,
+        prosody.cache_fragment(),
+    )
 
 
 class _Render:

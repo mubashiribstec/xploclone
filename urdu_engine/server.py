@@ -24,6 +24,7 @@ Endpoints:
 
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import threading
@@ -34,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -44,6 +45,11 @@ REVISION = os.environ.get("XPLOCLONE_URDU_REVISION", "3fc979d1cd72492cd679c5ac26
 REF_DIR = Path(os.environ.get("XPLOCLONE_URDU_REF_DIR", "/ref"))
 DEFAULT_STEPS = int(os.environ.get("XPLOCLONE_URDU_STEPS", "16"))
 THREADS = int(os.environ.get("XPLOCLONE_URDU_THREADS", "0"))
+# Shared secret with the API (audit P2, 2026-12-03). The service has no
+# published port, but every container on the Compose network (the web UI
+# too) could otherwise call /synthesize. Empty = not enforced (older .env
+# files); the installers generate one with --urdu.
+TOKEN = os.environ.get("XPLOCLONE_URDU_TOKEN", "").strip()
 RETRY_DELAYS_S = (15.0, 30.0, 60.0, 120.0, 240.0)
 MAX_TEXT_CHARS = 2000
 
@@ -145,7 +151,9 @@ def _prompt(ref: Path, ref_text: str) -> Any:
 
 
 @app.post("/synthesize")
-def synthesize(req: SynthRequest) -> Response:
+def synthesize(req: SynthRequest, authorization: str = Header(default="")) -> Response:
+    if TOKEN and not hmac.compare_digest(authorization, f"Bearer {TOKEN}"):
+        raise HTTPException(401, detail={"code": "unauthorized", "message": "Bad engine token."})
     if S.state != "loaded":
         detail = {"code": "engine_" + S.state, "message": S.error or S.state}
         raise HTTPException(503, detail=detail)

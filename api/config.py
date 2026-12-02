@@ -66,7 +66,14 @@ class Settings:
     chatterbox_revision: str = _pinned_env("XPLOCLONE_CHATTERBOX_REVISION", TURBO_REVISION_PIN)
     rate_limit_per_min: int = _int_env("XPLOCLONE_RATE_LIMIT_PER_MIN", 60)
     queue_max: int = _int_env("XPLOCLONE_QUEUE_MAX", 10)
-    request_timeout_s: int = _int_env("XPLOCLONE_REQUEST_TIMEOUT_S", 30)
+    # How long a request waits for the synthesis slot. 30 s on GPU; on CPU a
+    # single job runs for minutes, so the default is 15 min there whether or
+    # not docker-compose.cpu.yml is used (audit P2: the long wait used to
+    # exist only on the Compose path).
+    request_timeout_s: int = _int_env(
+        "XPLOCLONE_REQUEST_TIMEOUT_S",
+        900 if os.environ.get("XPLOCLONE_DEVICE", "cuda") == "cpu" else 30,
+    )
     max_chars: int = _int_env("XPLOCLONE_MAX_CHARS", 5000)
     # Hosts allowed by TrustedHostMiddleware (m17). Same-origin via the
     # Next.js proxy only; direct browser calls are not supported.
@@ -92,6 +99,8 @@ class Settings:
     urdu_url: str = os.environ.get("XPLOCLONE_URDU_URL", "").strip().rstrip("/")
     # CPU Urdu is slow (measured RTF ~10 on 4 cores): allow long renders.
     urdu_timeout_s: int = _int_env("XPLOCLONE_URDU_TIMEOUT_S", 1800)
+    # Shared secret sent to the Urdu container (audit P2). Never logged.
+    urdu_token: str = os.environ.get("XPLOCLONE_URDU_TOKEN", "").strip()
     # Library of generated audio (api/library.py). MAX_MB=0 turns it off.
     library_dir: str = os.environ.get("XPLOCLONE_LIBRARY_DIR", "data/library")
     library_max_mb: int = _int_env("XPLOCLONE_LIBRARY_MAX_MB", 1024)

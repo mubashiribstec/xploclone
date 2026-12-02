@@ -98,6 +98,8 @@ services:
     environment:
       XPLOCLONE_URDU_STEPS: ${XPLOCLONE_URDU_STEPS:-16}
       XPLOCLONE_URDU_THREADS: ${XPLOCLONE_URDU_THREADS:-0}
+      # Shared secret with the API (the API reads it from .env).
+      XPLOCLONE_URDU_TOKEN: ${XPLOCLONE_URDU_TOKEN:-}
     volumes:
       # Read-only: the Urdu reference clip the owner uploads (Voices page).
       - ./api/reference:/ref:ro

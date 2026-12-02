@@ -392,6 +392,12 @@ if [ "$URDU" -eq 1 ]; then
   set_env_key COMPOSE_PROFILES urdu
   set_env_key XPLOCLONE_URDU_URL http://urdu:8001
   set_env_key XPLOCLONE_URDU_THREADS "$CPU_CORES"
+  # Shared secret API <-> Urdu container (audit P2); kept if already set.
+  # Appended with the printf builtin, never via sed on a command line.
+  if ! grep -q '^XPLOCLONE_URDU_TOKEN=..' .env; then
+    sed -i '/^XPLOCLONE_URDU_TOKEN=/d' .env
+    printf 'XPLOCLONE_URDU_TOKEN=%s\n' "$(hex_secret 32)" >> .env
+  fi
 elif [ -f .env ] && grep -q '^COMPOSE_PROFILES=.*urdu' .env; then
   set_env_key COMPOSE_PROFILES ""
   set_env_key XPLOCLONE_URDU_URL ""

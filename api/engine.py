@@ -242,7 +242,9 @@ class EngineRegistry:
     # Urdu: a separate OmniVoice container (api/urdu_client.py). Off when
     # XPLOCLONE_URDU_URL is empty — then mubashir-ur is a 503, never a fallback.
     urdu: UrduEngine = field(
-        default_factory=lambda: UrduEngine(SETTINGS.urdu_url, SETTINGS.urdu_timeout_s)
+        default_factory=lambda: UrduEngine(
+            SETTINGS.urdu_url, SETTINGS.urdu_timeout_s, SETTINGS.urdu_token
+        )
     )
     _loading: bool = False
 
@@ -506,6 +508,14 @@ class EngineRegistry:
         # OmniVoice adds no watermark: mark it here with PerTh (audit P0-1).
         marked = mark_pcm16(pcm, sample_rate)
         return marked if marked is not None else pcm
+
+    def engine_label(self, voice_id: str) -> str:
+        """The engine that serves THIS voice (audit P2: the telephony stream
+        reported the English engine for Urdu requests)."""
+        if voice_id == URDU_VOICE_ID:
+            # The web UI reads "omnivoice" as "Urdu engine installed".
+            return "omnivoice" if self.urdu.configured else "omnivoice-not-installed"
+        return f"chatterbox-{self.engine_name}"
 
     def watermark_label(self, voice_id: str) -> str:
         """What is true about the marking of THIS voice's output."""

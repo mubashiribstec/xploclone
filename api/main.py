@@ -68,7 +68,7 @@ from .reference_upload import (
 )
 from .telephony_stream import router as telephony_stream_router
 from .text_pipeline import prepare_text
-from .voices import ENGLISH_VOICE_IDS, VOICES, get_voice
+from .voices import VOICES, get_voice
 
 
 @asynccontextmanager
@@ -249,11 +249,7 @@ def list_voices() -> dict[str, object]:
                 "accent": v.accent,
                 # The engine that actually serves this voice right now
                 # (chatterbox-nano in CPU mode), not a fixed label.
-                "engine": (
-                    f"chatterbox-{REGISTRY.engine_name}"
-                    if v.voice_id in ENGLISH_VOICE_IDS
-                    else ("omnivoice" if REGISTRY.urdu.configured else v.engine)
-                ),
+                "engine": REGISTRY.engine_label(v.voice_id),
                 "status": REGISTRY.status(v.voice_id),
                 "description": v.description,
             }
@@ -746,7 +742,6 @@ def _save_to_library(
     cache_key: str,
 ) -> str | None:
     """Keep a new generation in the library (blocking file IO: run in a thread)."""
-    is_urdu = payload.voice_id == "mubashir-ur"
     selection = ClipStore(REGISTRY.ref_dir).list(payload.voice_id)["selection"]
     item_id = LIBRARY.save(
         pcm16,
@@ -758,7 +753,7 @@ def _save_to_library(
             "take": payload.take,
             "chars": len(payload.text),
             "latency_ms": round(latency_ms, 1),
-            "engine": "omnivoice" if is_urdu else f"chatterbox-{REGISTRY.engine_name}",
+            "engine": REGISTRY.engine_label(payload.voice_id),
             "watermark": REGISTRY.watermark_label(payload.voice_id),
             "reference_clip": (selection.get("active") or {}).get("clip"),
         },
