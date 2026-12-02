@@ -31,6 +31,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
+from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -171,7 +172,8 @@ def health() -> dict[str, object]:
             # The English engine itself (loaded even before any voice clip
             # exists); "ready" above additionally needs a voice clip.
             "en": REGISTRY.load_state,
-            "ur": "unavailable",
+            # not_configured | loading | loaded | failed | unreachable
+            "ur": REGISTRY.urdu.state(),
         },
         "voices": {v.voice_id: REGISTRY.status(v.voice_id) for v in VOICES},
         "device": SETTINGS.device,
@@ -204,7 +206,7 @@ def list_voices() -> dict[str, object]:
                 "engine": (
                     f"chatterbox-{REGISTRY.engine_name}"
                     if v.voice_id in ENGLISH_VOICE_IDS
-                    else v.engine
+                    else ("omnivoice" if REGISTRY.urdu.configured else v.engine)
                 ),
                 "status": REGISTRY.status(v.voice_id),
                 "description": v.description,
@@ -225,7 +227,7 @@ async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
     """
     started = time.monotonic()
     try:
-        check_voice(voice_id)
+        check_voice(voice_id, REGISTRY.urdu.configured)
     except UploadRejected as exc:
         return JSONResponse(
             status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
@@ -257,7 +259,12 @@ async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
                 )
             chunks.append(part)
         seconds = await asyncio.to_thread(
-            replace_reference, REGISTRY.ref_dir, voice_id, b"".join(chunks)
+            replace_reference,
+            REGISTRY.ref_dir,
+            voice_id,
+            b"".join(chunks),
+            unquote(request.headers.get("x-reference-transcript", "")),
+            REGISTRY.urdu.configured,
         )
     except UploadRejected as exc:
         METRICS.record(voice_id, str(exc.status), 0.0, error_code=exc.code)

@@ -77,6 +77,11 @@ class Settings:
     # When 1, the API starts without an API key hash (local dev only).
     # Production must always set XPLOCLONE_API_KEY_HASH.
     allow_no_auth: bool = os.environ.get("XPLOCLONE_ALLOW_NO_AUTH", "0") == "1"
+    # Urdu engine (OmniVoice container, docker-compose profile "urdu").
+    # Empty = Urdu off: mubashir-ur stays a 503 — never a fallback voice.
+    urdu_url: str = os.environ.get("XPLOCLONE_URDU_URL", "").strip().rstrip("/")
+    # CPU Urdu is slow (measured RTF ~10 on 4 cores): allow long renders.
+    urdu_timeout_s: int = _int_env("XPLOCLONE_URDU_TIMEOUT_S", 1800)
 
 
 SETTINGS = Settings()

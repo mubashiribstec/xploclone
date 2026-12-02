@@ -15,7 +15,10 @@ def test_health(client) -> None:  # type: ignore[no-untyped-def]
     # Liveness is "ok" even when no engine is loaded (m7); readiness is separate.
     assert body["ready"] is False
     assert body["chatterbox_revision_resolved"] is None
-    assert body["engines"]["ur"] == "unavailable"
+    # 2026-12-02: the Urdu engine reports its real state; with no Urdu
+    # engine installed it is "not_configured" (was a fixed "unavailable").
+    assert body["engines"]["ur"] == "not_configured"
+    assert body["voices"]["mubashir-ur"] == "unavailable"
 
 
 def test_voices_lists_only_three(client) -> None:  # type: ignore[no-untyped-def]

@@ -34,6 +34,11 @@ from .voices import ENGLISH_VOICE_IDS, URDU_VOICE_ID
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # a 10-minute voice note is ~5 MB of opus
 MIN_SECONDS = 5.0
 MAX_SECONDS = 600.0
+# Urdu (OmniVoice): the clip is used whole with its transcript — OmniVoice
+# only trims clips when it has no transcript, and then needs a 1.6 GB ASR
+# model. 5-20 s keeps the clip and the typed transcript in step.
+MAX_URDU_SECONDS = 20.0
+MAX_TRANSCRIPT_CHARS = 1000
 FFMPEG_TIMEOUT_S = 120
 REFUSED_NAME_PREFIXES = ("AUD-20261023",)
 
@@ -48,13 +53,15 @@ class UploadRejected(Exception):
         self.message = message
 
 
-def check_voice(voice_id: str) -> None:
+def check_voice(voice_id: str, urdu_enabled: bool = False) -> None:
     if voice_id == URDU_VOICE_ID:
+        if urdu_enabled:
+            return
         raise UploadRejected(
             503,
             "engine_unavailable",
-            "The Urdu engine is not available yet (docs/URDU-SPIKE.md), so no Urdu "
-            "reference is accepted. No fallback voice is used.",
+            "The Urdu engine is not installed (re-run the installer with --urdu), so no "
+            "Urdu reference is accepted. No fallback voice is used.",
         )
     if voice_id not in ENGLISH_VOICE_IDS:
         raise UploadRejected(
@@ -98,13 +105,32 @@ def probe_seconds(ffprobe: str, path: Path) -> float:
         return 0.0
 
 
-def replace_reference(ref_dir: Path, voice_id: str, data: bytes) -> float:
+def replace_reference(
+    ref_dir: Path,
+    voice_id: str,
+    data: bytes,
+    transcript: str = "",
+    urdu_enabled: bool = False,
+) -> float:
     """Convert ``data`` and atomically install it as ``<voice_id>.wav``.
 
-    Returns the clip duration in seconds. Blocking (runs ffmpeg) — call it
-    off the event loop. Raises ``UploadRejected`` on any refusal.
+    Urdu also needs ``transcript`` (what is said in the clip, any language),
+    stored next to it as ``mubashir-ur.txt``. Returns the clip duration in
+    seconds. Blocking (runs ffmpeg) — call it off the event loop. Raises
+    ``UploadRejected`` on any refusal.
     """
-    check_voice(voice_id)
+    check_voice(voice_id, urdu_enabled)
+    is_urdu = voice_id == URDU_VOICE_ID
+    transcript = " ".join(transcript.split())
+    if is_urdu and not transcript:
+        raise UploadRejected(
+            400,
+            "transcript_required",
+            "Type exactly what you say in the recording (any language) — the Urdu "
+            "engine needs it to copy your voice.",
+        )
+    if len(transcript) > MAX_TRANSCRIPT_CHARS:
+        raise UploadRejected(400, "transcript_too_long", "The transcript is too long.")
     if not data:
         raise UploadRejected(400, "empty_upload", "The uploaded file is empty.")
     if len(data) > MAX_UPLOAD_BYTES:
@@ -151,8 +177,22 @@ def replace_reference(ref_dir: Path, voice_id: str, data: bytes) -> float:
                 raise UploadRejected(
                     400, "too_long", f"Recording is longer than {MAX_SECONDS / 60:.0f} minutes."
                 )
+            if is_urdu and seconds > MAX_URDU_SECONDS:
+                raise UploadRejected(
+                    400,
+                    "too_long",
+                    f"For Urdu use a clip of 5-{MAX_URDU_SECONDS:.0f} s (this one is "
+                    f"{seconds:.1f} s). Cut a short part and type exactly what is said in it.",
+                )
             partial.chmod(0o644)
-            os.replace(partial, final)
+            if is_urdu:
+                text_tmp = ref_dir / f".{voice_id}.txt.tmp"
+                text_tmp.write_text(transcript + "\n", encoding="utf-8")
+                text_tmp.chmod(0o644)
+                os.replace(partial, final)
+                os.replace(text_tmp, ref_dir / f"{voice_id}.txt")
+            else:
+                os.replace(partial, final)
             return seconds
         except subprocess.TimeoutExpired as exc:
             raise UploadRejected(400, "not_audio", "Converting the recording timed out.") from exc
