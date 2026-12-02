@@ -33,7 +33,7 @@ export async function POST(req: Request) {
     text: body.text,
     format: "wav",
   };
-  for (const key of ["preset", "style", "exaggeration", "cfg_weight", "temperature", "top_p", "repetition_penalty"]) {
+  for (const key of ["preset", "style", "exaggeration", "cfg_weight", "temperature", "top_p", "repetition_penalty", "take"]) {
     if (body[key] !== undefined) forward[key] = body[key];
   }
   let res;
@@ -70,6 +70,9 @@ export async function POST(req: Request) {
       "X-XploClone-Latency-Ms": h("X-XploClone-Latency-Ms"),
       "X-XploClone-Preset": h("X-XploClone-Preset"),
       "X-Watermark": h("X-Watermark"),
+      "X-Cache": h("X-Cache"),
+      "X-Take": h("X-Take"),
+      "X-Library-Id": h("X-Library-Id"),
     },
   });
 }

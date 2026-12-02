@@ -105,7 +105,17 @@ function GenerateInner() {
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [text, setText] = useState("Hello, thank you for speaking with me today.");
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
-  const [audioMeta, setAudioMeta] = useState<{ size: number; latency: string; preset: string; watermark: string } | null>(null);
+  const [audioMeta, setAudioMeta] = useState<{
+    size: number;
+    latency: string;
+    preset: string;
+    watermark: string;
+    take: number;
+    cache: string;
+    libraryId: string;
+  } | null>(null);
+  // Rating of the current result (-1 / 0 / +1), saved with it in the Library.
+  const [rating, setRating] = useState(0);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -241,7 +251,19 @@ function GenerateInner() {
     showToast("History cleared.");
   }
 
-  async function generate() {
+  async function rateResult(value: number) {
+    if (!audioMeta?.libraryId) return;
+    const res = await fetch(`/api/library/${audioMeta.libraryId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating: value }),
+    });
+    if (res.ok) setRating(value);
+  }
+
+  // take 1 = the normal Generate; "Another take" asks for take N+1, which
+  // the API treats as a NEW generation (the engines sample, so takes differ).
+  async function generate(take = 1) {
     if (text.trim().length === 0 || busy) return;
     setError("");
     setStatus("");
@@ -259,6 +281,7 @@ function GenerateInner() {
           temperature: knobs.temperature,
           top_p: knobs.topP,
           repetition_penalty: knobs.repetitionPenalty,
+          take,
         }),
       });
       if (!res.ok) {
@@ -278,7 +301,16 @@ function GenerateInner() {
       const latency = res.headers.get("X-XploClone-Latency-Ms") ?? "?";
       const returnedPreset = res.headers.get("X-XploClone-Preset") ?? preset;
       const watermark = res.headers.get("X-Watermark") ?? "perth-unverified";
-      setAudioMeta({ size: blob.size, latency, preset: returnedPreset, watermark });
+      setAudioMeta({
+        size: blob.size,
+        latency,
+        preset: returnedPreset,
+        watermark,
+        take: Number(res.headers.get("X-Take") ?? take) || take,
+        cache: res.headers.get("X-Cache") ?? "",
+        libraryId: res.headers.get("X-Library-Id") ?? "",
+      });
+      setRating(0);
       setStatus(`Generated in ${latency} ms · ${text.length} chars · ${voiceId} · ${returnedPreset}`);
       const entry: HistoryEntry = {
         text,
@@ -471,16 +503,46 @@ function GenerateInner() {
                 </a>
                 <button
                   type="button"
-                  onClick={() => void generate()}
-                  disabled={busy}
+                  onClick={() => void generate(audioMeta.take + 1)}
+                  disabled={busy || audioMeta.take >= 10}
+                  title="Generate the same text again: each take sounds a little different — keep the best."
                   className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
                 >
-                  Re-generate
+                  Another take ({audioMeta.take + 1})
                 </button>
+                {audioMeta.libraryId && (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={rating === 1}
+                      onClick={() => void rateResult(rating === 1 ? 0 : 1)}
+                      className={`rounded-lg border px-3 py-2 text-sm font-medium ${rating === 1 ? "border-emerald-600 bg-emerald-600 text-white" : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"}`}
+                    >
+                      👍 Sounds like me
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={rating === -1}
+                      onClick={() => void rateResult(rating === -1 ? 0 : -1)}
+                      className={`rounded-lg border px-3 py-2 text-sm font-medium ${rating === -1 ? "border-red-600 bg-red-600 text-white" : "border-zinc-300 bg-white text-zinc-700 hover:bg-zinc-50"}`}
+                    >
+                      👎 Not like me
+                    </button>
+                  </>
+                )}
               </div>
               <p className="mt-3 text-xs text-zinc-500">
-                Generated in {audioMeta.latency} ms · preset {audioMeta.preset}
+                Generated in {audioMeta.latency} ms · take {audioMeta.take} · preset {audioMeta.preset}
                 {isCustom ? " (custom knobs)" : ""} · {voiceId}
+                {audioMeta.cache === "hit" ? " · same request as before (from the cache)" : ""}
+                {audioMeta.libraryId ? (
+                  <>
+                    {" "}· saved in the{" "}
+                    <a href="/library" className="underline">
+                      Library
+                    </a>
+                  </>
+                ) : null}
               </p>
             </section>
           )}
@@ -579,10 +641,10 @@ function GenerateInner() {
                       <span>
                         <span className="block font-medium">
                           {v.language === "en-US"
-                            ? "🇺🇸 English (US)"
+                            ? "English (US)"
                             : v.language === "en-GB"
-                              ? "🇬🇧 English (British)"
-                              : "🇵🇰 Urdu (experimental)"}
+                              ? "English (British)"
+                              : "Urdu (experimental)"}
                         </span>
                         <span className={`block text-xs ${active ? "text-zinc-300" : "text-zinc-500"}`}>
                           {v.voice_id}
@@ -598,7 +660,7 @@ function GenerateInner() {
               {urdu && !urduInstalled && (
                 <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-100 p-3 text-sm text-zinc-500">
                   <span>
-                    <span className="block font-medium">🇵🇰 Urdu</span>
+                    <span className="block font-medium">Urdu</span>
                     <span className="block text-xs">
                       not installed — re-run the installer with <code>--urdu</code>
                     </span>
