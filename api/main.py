@@ -34,6 +34,7 @@ from collections import OrderedDict
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote
 
 from fastapi import FastAPI, HTTPException, Request
@@ -151,27 +152,51 @@ class TTSRequest(BaseModel):
     take: int = Field(1, ge=1, le=10)
 
 
-@app.middleware("http")
-async def request_logging(request: Request, call_next):  # type: ignore[no-untyped-def]
-    request_id = str(uuid.uuid4())[:8]
-    started = time.monotonic()
-    response = await call_next(request)
-    latency_ms = (time.monotonic() - started) * 1000.0
-    # Never log text content, audio, or API keys — only metadata.
-    logger.info(
-        "request",
-        extra={
-            "fields": {
-                "request_id": request_id,
-                "method": request.method,
-                "path": request.url.path,
-                "status": response.status_code,
-                "latency_ms": round(latency_ms, 1),
-            }
-        },
-    )
-    response.headers["X-Request-Id"] = request_id
-    return response
+class RequestLoggingMiddleware:
+    """Pure ASGI request logging + ``X-Request-Id``.
+
+    Not ``@app.middleware("http")`` (Starlette's BaseHTTPMiddleware): that one
+    re-streams the body and ends it CLEANLY when the app raises mid-stream,
+    so a truncated pcm16 stream reached the client as a complete 200
+    (audit P1-8). It also hid client disconnects from ``request.receive``.
+    """
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request_id = str(uuid.uuid4())[:8]
+        started = time.monotonic()
+
+        async def send_with_id(message: Any) -> None:
+            if message["type"] == "http.response.start":
+                message.setdefault("headers", [])
+                message["headers"] = [
+                    *message["headers"],
+                    (b"x-request-id", request_id.encode()),
+                ]
+                # Never log text content, audio, or API keys — only metadata.
+                logger.info(
+                    "request",
+                    extra={
+                        "fields": {
+                            "request_id": request_id,
+                            "method": scope.get("method", ""),
+                            "path": scope.get("path", ""),
+                            "status": message["status"],
+                            "latency_ms": round((time.monotonic() - started) * 1000.0, 1),
+                        }
+                    },
+                )
+            await send(message)
+
+        await self.app(scope, receive, send_with_id)
+
+
+app.add_middleware(RequestLoggingMiddleware)
 
 
 @app.get("/health")
@@ -620,11 +645,9 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     client_gone = threading.Event()
 
     async def _watch_client() -> None:
-        # A blocking receive, not request.is_disconnected(): that one peeks
-        # with an already-cancelled scope, and the logging middleware's
-        # receive wrapper (BaseHTTPMiddleware) needs a task group, so the
-        # peek could never see a disconnect. The body is already read; the
-        # next message is the disconnect when the client leaves.
+        # A blocking receive, not request.is_disconnected(): that one only
+        # peeks. The body is already read; the next message is the
+        # disconnect when the client leaves.
         while not client_gone.is_set():
             message = await request.receive()
             if message.get("type") == "http.disconnect":
@@ -787,6 +810,12 @@ def _audio_response(
     )
 
 
+class StreamAborted(RuntimeError):
+    """Raised mid-stream so the server aborts the chunked response (no final
+    zero-length chunk). Clients then report an incomplete transfer instead of
+    accepting truncated audio as a complete 200 (audit P1-8)."""
+
+
 def _streaming_pcm16_response(
     payload: TTSRequest,
     chunks: list[str],
@@ -819,15 +848,15 @@ def _streaming_pcm16_response(
                         REGISTRY.synthesize_one, payload.voice_id, chunk, prosody
                     )
                 except EngineUnavailable as exc:
-                    # Engine died mid-stream: log server-side; the client
-                    # sees a truncated stream, which is why callers
-                    # should treat a short body as a failure, not audio.
+                    # Engine died mid-stream. The 200 status is already sent,
+                    # so ABORT the chunked response (audit P1-8): the client
+                    # sees an incomplete transfer, not a clean, short body.
                     error_code = exc.code
                     logger.error(
                         "streaming synthesis failed",
                         extra={"fields": {"voice_id": payload.voice_id, "error": exc.reason}},
                     )
-                    return
+                    raise StreamAborted(error_code) from exc
                 except Exception as exc:  # noqa: BLE001 — same m10 rule
                     error_code = "synthesis_failed"
                     logger.error(
@@ -839,7 +868,7 @@ def _streaming_pcm16_response(
                             }
                         },
                     )
-                    return
+                    raise StreamAborted(error_code) from exc
                 collected.append(pcm)
                 yield pcm
             completed = True

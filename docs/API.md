@@ -177,8 +177,23 @@ synthesis entirely and returns `X-Cache: hit`.
 | 503 | `auth_not_configured` | no key hash set and dev mode off |
 | 503 | `synthesis_failed` | unexpected synthesis error (generic message only) |
 
-A truncated pcm16 stream (stream ends early) must be treated as a
-failure, not as audio — retry the request.
+**Mid-stream failures (pcm16 streaming, audit P1-8, 2026-12-03).** The
+`200` and headers are sent before the first sentence, so a failure on a
+later sentence cannot change the status. Instead the server **aborts the
+chunked transfer**: the connection closes without the final zero-length
+chunk. Every HTTP client reports this as an error — e.g. httpx raises
+`RemoteProtocolError` ("incomplete chunked read"), `curl` exits with code
+18, browser `fetch` rejects while reading the body. Callers must:
+
+- treat any stream that does not end cleanly as a failure, never as
+  shorter audio;
+- not play or store the partial audio as a finished result;
+- retry the request (a truncated stream is never cached, so the retry is
+  a fresh synthesis).
+
+The failure is recorded server-side as a `503` with code
+`synthesis_failed` / `engine_unavailable` in `/metrics`. Tested on a real
+uvicorn server in `tests/test_streaming_cpu.py`.
 
 ## Web UI proxy routes (Next.js, login-gated)
 

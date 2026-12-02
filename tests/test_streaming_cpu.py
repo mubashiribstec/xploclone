@@ -221,8 +221,12 @@ def test_truncated_pcm16_stream_is_not_cached(client, monkeypatch) -> None:
         "format": "pcm16",
     }
     assert len(chunk_text(body["text"])) >= 2  # the failure must hit chunk 2 of N
-    first = client.post("/v1/tts", json=body, headers=AUTH)
-    assert first.status_code == 200  # headers were already sent
+    from api.main import StreamAborted
+
+    # Audit P1-8: the stream is aborted, not ended cleanly (headers were
+    # already sent, so the status cannot change). TestClient re-raises it.
+    with pytest.raises(StreamAborted):
+        client.post("/v1/tts", json=body, headers=AUTH)
     assert "synthesis_failed" in METRICS.render_prometheus()
     second = client.post("/v1/tts", json=body, headers=AUTH)
     assert second.headers["X-Cache"] == "miss"
@@ -239,3 +243,57 @@ def test_complete_pcm16_stream_is_cached(client) -> None:
     assert second.headers["X-Cache"] == "hit"
     assert second.content == first.content
     assert second.headers["Content-Disposition"].endswith('.pcm16"')
+
+
+def test_mid_stream_failure_is_visible_to_a_real_http_client(client, monkeypatch) -> None:
+    """Audit P1-8, on a real uvicorn server: a chunk failing mid-stream must
+    reach the client as a broken transfer, never as a clean short 200."""
+    import socket
+    import threading
+
+    import httpx
+    import uvicorn
+
+    import api.main as main
+    from api.audio import sine_pcm16
+    from api.chunking import chunk_text
+    from api.engine import REGISTRY
+
+    main.AUDIO_CACHE.clear()
+    calls = {"n": 0}
+
+    def flaky_one(voice_id, chunk, prosody=None):  # type: ignore[no-untyped-def]
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("simulated GPU failure")
+        return sine_pcm16(0.1)
+
+    monkeypatch.setattr(REGISTRY, "synthesize_one", flaky_one)
+    sock = socket.socket()
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+    sock.close()
+    server = uvicorn.Server(
+        uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="critical")
+    )
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.05)
+        text = " ".join(f"This is sentence number {i} of a long passage." for i in range(12))
+        assert len(chunk_text(text, first_sentence_alone=True)) >= 2
+        body = {"voice_id": "mubashir-en-us", "text": text, "format": "pcm16"}
+        headers = {**AUTH, "Host": "localhost"}
+        with pytest.raises(httpx.RemoteProtocolError):
+            with httpx.stream(
+                "POST", f"http://127.0.0.1:{port}/v1/tts", json=body, headers=headers, timeout=30
+            ) as r:
+                assert r.status_code == 200  # already sent before the failure
+                for _ in r.iter_bytes():
+                    pass
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5)
