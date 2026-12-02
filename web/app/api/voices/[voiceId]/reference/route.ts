@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { readBodyCapped, requestApi } from "@/lib/api-request";
 import { allowSession, requireWebSession } from "@/lib/web-rate-limit";
 
 // PUT /api/voices/<voice_id>/reference — owner uploads a recording of their
@@ -8,6 +9,9 @@ import { allowSession, requireWebSession } from "@/lib/web-rate-limit";
 const API_URL = process.env.XPLOCLONE_API_URL ?? "http://localhost:8000";
 const API_KEY = process.env.XPLOCLONE_API_KEY ?? "";
 const MAX_BYTES = 25 * 1024 * 1024; // same cap as the API
+// Conversion + clip selection on a slow CPU can take minutes; Node's fetch
+// would give up at 300 s without headers (audit P2). 10 minutes, then 502.
+const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 
 export async function PUT(req: Request, ctx: { params: Promise<{ voiceId: string }> }) {
   const session = requireWebSession(req);
@@ -29,18 +33,20 @@ export async function PUT(req: Request, ctx: { params: Promise<{ voiceId: string
       { status: 413 },
     );
   }
-  const body = await req.arrayBuffer();
-  if (body.byteLength > MAX_BYTES) {
+  // Counted while reading: a chunked upload has no Content-Length (audit P2).
+  const body = await readBodyCapped(req, MAX_BYTES);
+  if (body === null) {
     return NextResponse.json(
       { detail: { code: "too_large", message: "Recording is over 25 MB." } },
       { status: 413 },
     );
   }
-  let res: Response;
+  let res;
   try {
-    res = await fetch(`${API_URL}/v1/voices/${encodeURIComponent(voiceId)}/reference`, {
-      method: "PUT",
-      headers: {
+    res = await requestApi(
+      "PUT",
+      `${API_URL}/v1/voices/${encodeURIComponent(voiceId)}/reference`,
+      {
         Authorization: `Bearer ${API_KEY}`,
         "Content-Type": req.headers.get("content-type") ?? "application/octet-stream",
         "X-Own-Voice-Confirmed": req.headers.get("x-own-voice-confirmed") ?? "",
@@ -49,13 +55,20 @@ export async function PUT(req: Request, ctx: { params: Promise<{ voiceId: string
         "X-Reference-Transcript": req.headers.get("x-reference-transcript") ?? "",
       },
       body,
-    });
+      UPLOAD_TIMEOUT_MS,
+      req.signal,
+    );
   } catch {
     return NextResponse.json(
-      { detail: { code: "api_unavailable", message: "API unavailable." } },
+      { detail: { code: "api_unavailable", message: "API unavailable or timed out." } },
       { status: 502 },
     );
   }
-  const data = await res.json().catch(() => ({ detail: { code: "api_error", message: `API error ${res.status}` } }));
+  let data: unknown;
+  try {
+    data = JSON.parse(res.body.toString("utf8"));
+  } catch {
+    data = { detail: { code: "api_error", message: `API error ${res.status}` } };
+  }
   return NextResponse.json(data, { status: res.status });
 }

@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# XploClone web UI — Next.js 16.4.3, Node 26.12.1.
+# XploClone web UI — Next.js 16.4.6, Node 26.12.1.
 FROM node:26.12.1-bookworm-slim AS builder
 WORKDIR /app
 COPY web/package.json web/package-lock.json ./
@@ -13,6 +13,10 @@ WORKDIR /app
 COPY --from=builder --chown=node:node /app/package.json /app/package-lock.json ./
 COPY --from=builder --chown=node:node /app/.next ./.next
 COPY --from=builder --chown=node:node /app/public ./public
+# next start reads next.config.ts at RUNTIME. Without it the proxy's 10 MB
+# body limit applied and voice uploads over 10 MB were silently cut short
+# (a 160 s WAV was stored as 108.9 s) — found 2026-12-03.
+COPY --from=builder --chown=node:node /app/next.config.ts ./next.config.ts
 COPY --from=builder --chown=node:node /app/node_modules ./node_modules
 # Non-root (m12): the node image ships a `node` user (uid 1000).
 USER node

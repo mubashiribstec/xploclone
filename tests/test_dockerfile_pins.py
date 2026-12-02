@@ -56,3 +56,12 @@ def test_every_dockerfile_pins_the_same_uv_image_by_digest() -> None:
             assert digest, f"{dockerfile.name}: uv image pinned by tag only (tags are mutable)"
             seen.add((tag, digest))
     assert len(seen) == 1, seen
+
+
+def test_web_image_ships_its_runtime_config() -> None:
+    """next start reads next.config.ts at runtime; without it the proxy's
+    default 10 MB body limit silently truncated voice uploads (2026-12-03)."""
+    web = (ROOT / "Dockerfile.web").read_text()
+    runner = web[web.index("AS runner") :]
+    assert "/app/next.config.ts ./next.config.ts" in runner
+    assert 'proxyClientMaxBodySize: "26mb"' in (ROOT / "web/next.config.ts").read_text()
