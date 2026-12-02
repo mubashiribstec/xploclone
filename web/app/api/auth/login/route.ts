@@ -1,15 +1,24 @@
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE, createSessionToken, verifyPassword } from "@/lib/web-auth";
+import { SESSION_COOKIE, createSession, verifyPassword } from "@/lib/web-auth";
+import { loginBlockedFor, recordLoginFailure } from "@/lib/web-rate-limit";
 
 // POST /api/auth/login { password } — single-owner login (M1).
-// Sets an httpOnly session cookie. No password is ever returned or logged.
+// Creates a new server-side session and sets it as an httpOnly cookie. No password is ever returned or logged.
 export async function POST(req: Request) {
+  const wait = loginBlockedFor();
+  if (wait > 0) {
+    return NextResponse.json(
+      { detail: `Too many wrong passwords. Try again in ${wait} s.` },
+      { status: 429, headers: { "Retry-After": String(wait) } },
+    );
+  }
   const body = await req.json().catch(() => null);
   const password = typeof body?.password === "string" ? body.password : "";
   if (!verifyPassword(password)) {
+    recordLoginFailure();
     return NextResponse.json({ detail: "Invalid password." }, { status: 401 });
   }
-  const token = createSessionToken();
+  const token = createSession(); // fresh random token per login (P1-4)
   if (!token) {
     return NextResponse.json(
       { detail: "Web session is not configured on this server." },

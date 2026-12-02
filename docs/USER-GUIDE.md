@@ -11,7 +11,10 @@ There is no signup. One owner password, set at install time.
    Correct → you land on Generate; wrong → 401 with an error message.
    Unauthenticated visits to any page redirect to `/login`.
 4. Sign out from the top nav (Sign out button, top right). Signing out
-   clears the session cookie and returns you to `/login`.
+   ends the session on the server (the old cookie stops working
+   everywhere, not only in this browser) and returns you to `/login`.
+   Each login is its own session and expires after 12 hours. Restarting
+   or recreating the web container may log you out.
 
 If you lost the password: generate a new hash
 (`python3 -c "import hashlib; print(hashlib.sha256(b'NEW_PASSWORD').hexdigest())"`),

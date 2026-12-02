@@ -42,7 +42,9 @@ cache hit/miss counters. Counters reset on restart.
 
 **Web UI (`web/`, Next.js 16.4.3, Node 26.12.1, Tailwind v4).**
 Single-owner admin UI behind a login (`web/lib/web-auth.ts`:
-SHA-256 password hash + HMAC session cookie, httpOnly, 12 h;
+SHA-256 password hash; a random per-login session token kept in a
+server-side store, `web/lib/session-store.ts`, httpOnly cookie, 12 h,
+deleted on logout — audit P1-4;
 `web/proxy.ts` gates every page/route except `/login` and
 `/api/auth/*`). Pages: Generate (`/`), Voices, API keys, Health,
 Login. The browser never calls the API directly; `/api/tts` and
