@@ -238,3 +238,20 @@ American — never put on features you do not have (accent costume).
     (r-coloured NURSE vowel: bird, nurse, hurt, third with a clear r)
 73. I thought the dog wanted coffee, but the law said no.
     (THOUGHT/LOT: dog, coffee, law — your American vowel, not British 'aw')
+
+## L. Sound coverage (added 2026-12-03, for the Record page)
+
+Checked against the CMU pronouncing dictionary: sections A–K already
+contain all 39 English sounds, but "oy" (boy) and "zh" (measure) only
+4 times each, and "sh", "u" (book) and hard "g" fewer than 25 times.
+These sentences raise every sound to at least 14 occurrences. Read them
+naturally, in the same accent as the rest of this script.
+
+74. It was a pleasure to see the casual way she measured the beige garage door.
+75. The boy enjoyed his choice of toys, and his voice was full of joy.
+76. Should the cook put the wool cushion by the bookshelf, or would it look better in the hall?
+77. She showed the shy chef a fresh sheet of shiny ship designs.
+78. Grace gave the big gray dog a good hug before going to the garden gate.
+79. Television decisions are usually made with precision, not by confusion.
+80. Avoid the noisy oil pump, and point the boiler toward the moist soil.
+81. Look, the foot of the wooden hook would pull loose if you pushed it.

@@ -12,7 +12,7 @@ import time
 
 import httpx
 
-URDU_REF_FILE = "mubashir-ur.wav"
+URDU_REF_FILE = "mubashir-ur.wav"  # the owner's built-in Urdu voice (default)
 URDU_TRANSCRIPT_FILE = "mubashir-ur.txt"
 
 
@@ -51,12 +51,14 @@ class UrduEngine:
         self._cached = (time.monotonic(), state)
         return state
 
-    def synthesize(self, text: str, ref_text: str) -> tuple[bytes, int]:
+    def synthesize(
+        self, text: str, ref_text: str, ref_file: str = URDU_REF_FILE
+    ) -> tuple[bytes, int]:
         """PCM16 mono bytes + sample rate. Raises UrduEngineError."""
         try:
             r = httpx.post(
                 f"{self.url}/synthesize",
-                json={"text": text, "ref_file": URDU_REF_FILE, "ref_text": ref_text},
+                json={"text": text, "ref_file": ref_file, "ref_text": ref_text},
                 headers={"Authorization": f"Bearer {self._token}"} if self._token else {},
                 timeout=self.timeout_s,
                 trust_env=False,

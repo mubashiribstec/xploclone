@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from .reference_library import ClipStore, new_temp_wav
-from .voices import ENGLISH_VOICE_IDS, URDU_VOICE_ID
+from .voices import is_english, is_urdu
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # a 10-minute voice note is ~5 MB of opus
 MIN_SECONDS = 5.0
@@ -58,7 +58,7 @@ class UploadRejected(Exception):
 
 
 def check_voice(voice_id: str, urdu_enabled: bool = False) -> None:
-    if voice_id == URDU_VOICE_ID:
+    if is_urdu(voice_id):
         if urdu_enabled:
             return
         raise UploadRejected(
@@ -67,12 +67,8 @@ def check_voice(voice_id: str, urdu_enabled: bool = False) -> None:
             "The Urdu engine is not installed (re-run the installer with --urdu), so no "
             "Urdu reference is accepted. No fallback voice is used.",
         )
-    if voice_id not in ENGLISH_VOICE_IDS:
-        raise UploadRejected(
-            400,
-            "unknown_voice",
-            f"Unknown voice_id: {voice_id}. Uploads: mubashir-en-us, mubashir-en-gb.",
-        )
+    if not is_english(voice_id):
+        raise UploadRejected(400, "unknown_voice", f"Unknown voice_id: {voice_id}.")
 
 
 def check_filename(filename: str) -> None:
@@ -127,9 +123,9 @@ def replace_reference(
     ``UploadRejected`` on any refusal.
     """
     check_voice(voice_id, urdu_enabled)
-    is_urdu = voice_id == URDU_VOICE_ID
+    urdu = is_urdu(voice_id)
     transcript = " ".join(transcript.split())
-    if is_urdu and not transcript:
+    if urdu and not transcript:
         raise UploadRejected(
             400,
             "transcript_required",
@@ -144,56 +140,61 @@ def replace_reference(
         raise UploadRejected(
             413, "too_large", f"Recording is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
         )
-    ffmpeg, ffprobe = _ffmpeg_paths()
     ref_dir.mkdir(parents=True, exist_ok=True)
+    # Converted inside the voice's clip folder (same filesystem), so the
+    # move into the store is atomic.
+    partial = new_temp_wav(ref_dir, voice_id)
+    try:
+        seconds = convert_audio(data, partial)
+        if seconds < MIN_SECONDS:
+            raise UploadRejected(
+                400,
+                "too_short",
+                f"Recording is {seconds:.1f} s; at least {MIN_SECONDS:.0f} s of speech is "
+                "needed (about 15 s of clean, continuous speech is ideal).",
+            )
+        if seconds > MAX_SECONDS:
+            raise UploadRejected(
+                400, "too_long", f"Recording is longer than {MAX_SECONDS / 60:.0f} minutes."
+            )
+        if urdu and seconds > MAX_URDU_SECONDS:
+            raise UploadRejected(
+                400,
+                "too_long",
+                f"For Urdu use a clip of 5-{MAX_URDU_SECONDS:.0f} s (this one is "
+                f"{seconds:.1f} s). Cut a short part and type exactly what is said in it.",
+            )
+        try:
+            stored = ClipStore(ref_dir).add(voice_id, partial, original_name, transcript)
+        except ValueError as exc:  # too many clips
+            raise UploadRejected(409, "too_many_clips", str(exc)) from exc
+        return {"duration_s": round(seconds, 1), **stored}
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def convert_audio(data: bytes, dest: Path) -> float:
+    """Any browser/phone recording -> 48 kHz mono 16-bit WAV at ``dest``.
+    Returns its length in seconds. Raises UploadRejected if it is not audio."""
+    ffmpeg, ffprobe = _ffmpeg_paths()
     with tempfile.TemporaryDirectory(prefix="xploclone-upload-") as tmp:
         src = Path(tmp) / "input"
         src.write_bytes(data)
-        # Converted inside the voice's clip folder (same filesystem), so the
-        # move into the store is atomic.
-        partial = new_temp_wav(ref_dir, voice_id)
         try:
             result = subprocess.run(
                 [
                     ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
                     "-vn", "-ac", "1", "-ar", "48000", "-sample_fmt", "s16", "-f", "wav",
-                    str(partial),
+                    str(dest),
                 ],
                 capture_output=True,
                 timeout=FFMPEG_TIMEOUT_S,
                 check=False,
             )  # fmt: skip
-            if result.returncode != 0 or partial.stat().st_size <= 44:
-                raise UploadRejected(
-                    400,
-                    "not_audio",
-                    "Could not read that file as audio. Try wav, mp3, m4a or opus.",
-                )
-            seconds = probe_seconds(ffprobe, partial)
-            if seconds < MIN_SECONDS:
-                raise UploadRejected(
-                    400,
-                    "too_short",
-                    f"Recording is {seconds:.1f} s; at least {MIN_SECONDS:.0f} s of speech is "
-                    "needed (about 15 s of clean, continuous speech is ideal).",
-                )
-            if seconds > MAX_SECONDS:
-                raise UploadRejected(
-                    400, "too_long", f"Recording is longer than {MAX_SECONDS / 60:.0f} minutes."
-                )
-            if is_urdu and seconds > MAX_URDU_SECONDS:
-                raise UploadRejected(
-                    400,
-                    "too_long",
-                    f"For Urdu use a clip of 5-{MAX_URDU_SECONDS:.0f} s (this one is "
-                    f"{seconds:.1f} s). Cut a short part and type exactly what is said in it.",
-                )
-            try:
-                stored = ClipStore(ref_dir).add(voice_id, partial, original_name, transcript)
-            except ValueError as exc:  # too many clips
-                raise UploadRejected(409, "too_many_clips", str(exc)) from exc
-            return {"duration_s": round(seconds, 1), **stored}
         except subprocess.TimeoutExpired as exc:
             raise UploadRejected(400, "not_audio", "Converting the recording timed out.") from exc
-        finally:
-            partial.unlink(missing_ok=True)
+        if result.returncode != 0 or not dest.is_file() or dest.stat().st_size <= 44:
+            raise UploadRejected(
+                400, "not_audio", "Could not read that file as audio. Try wav, mp3, m4a or opus."
+            )
+        return probe_seconds(ffprobe, dest)

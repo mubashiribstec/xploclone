@@ -111,10 +111,19 @@ class Library:
             for ext in (".wav", ".json"):
                 (self.root / f"{victim['id']}{ext}").unlink(missing_ok=True)
 
-    def list(self, voice_id: str | None = None, limit: int = 50, offset: int = 0) -> dict[str, Any]:
+    def list(
+        self,
+        voice_id: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+        voice_ids: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Newest first. ``voice_ids``: only these voices (the caller's own)."""
         with _LOCK:
             items = [m for p in reversed(self._meta_paths()) if (m := self._read(p)) is not None]
         used = sum(int(m.get("bytes", 0)) for m in items)
+        if voice_ids is not None:
+            items = [m for m in items if m.get("voice_id") in voice_ids]
         if voice_id:
             items = [m for m in items if m.get("voice_id") == voice_id]
         return {
@@ -153,12 +162,26 @@ class Library:
                 (self.root / f"{item_id}{ext}").unlink(missing_ok=True)
             return True
 
-    def summary(self) -> dict[str, Any]:
+    def delete_voice(self, voice_id: str) -> int:
+        """Remove every generation of a deleted voice."""
+        n = 0
+        with _LOCK:
+            for p in self._meta_paths():
+                m = self._read(p)
+                if m is not None and m.get("voice_id") == voice_id:
+                    for ext in (".wav", ".json"):
+                        (self.root / f"{m['id']}{ext}").unlink(missing_ok=True)
+                    n += 1
+        return n
+
+    def summary(self, voice_ids: set[str] | None = None) -> dict[str, Any]:
         """Ratings per voice + preset: which style the owner likes most."""
         out: dict[str, dict[str, dict[str, int]]] = {}
         with _LOCK:
             metas = [m for p in self._meta_paths() if (m := self._read(p)) is not None]
         for m in metas:
+            if voice_ids is not None and m.get("voice_id") not in voice_ids:
+                continue
             slot = out.setdefault(str(m.get("voice_id")), {}).setdefault(
                 str(m.get("preset", "default")), {"liked": 0, "disliked": 0, "total": 0}
             )

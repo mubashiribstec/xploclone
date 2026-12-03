@@ -35,7 +35,7 @@ from typing import Any
 
 import numpy as np
 
-from .voices import URDU_VOICE_ID
+from .voices import is_urdu
 
 SAMPLE_RATE = 48_000
 FRAME_S = 0.02
@@ -225,7 +225,7 @@ class ClipStore:
         if active.is_file() and (not clips.is_dir() or not any(clips.glob("*.json"))):
             transcript = ""
             txt = self.ref_dir / f"{voice_id}.txt"
-            if voice_id == URDU_VOICE_ID and txt.is_file():
+            if is_urdu(voice_id) and txt.is_file():
                 transcript = txt.read_text(encoding="utf-8").strip()
             self._ensure_dirs(voice_id)
             tmp = clips / ".import.wav"
@@ -261,8 +261,8 @@ class ClipStore:
         self, voice_id: str, wav_path: Path, original_name: str, transcript: str
     ) -> dict[str, Any]:
         samples, sr = read_wav(wav_path)
-        is_urdu = voice_id == URDU_VOICE_ID
-        if is_urdu:
+        urdu = is_urdu(voice_id)
+        if urdu:
             start, end, score = 0, len(samples), score_segment(samples, sr)
         else:
             start, end, score = best_window(samples, sr)
@@ -278,7 +278,7 @@ class ClipStore:
             "best_start_s": round(start / sr, 2),
             "best_end_s": round(end / sr, 2),
             "score": score,
-            "transcript": transcript if is_urdu else "",
+            "transcript": transcript if urdu else "",
         }
         meta_path = self._clips_dir(voice_id) / f"{clip_id}.json"
         meta_path.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
@@ -357,7 +357,7 @@ class ClipStore:
         start = int(chosen["best_start_s"] * sr)
         end = int(chosen["best_end_s"] * sr)
         write_wav(active, _fade(samples[start:end], sr), sr)
-        if voice_id == URDU_VOICE_ID:
+        if is_urdu(voice_id):
             tmp = txt.with_name(f".{txt.name}.tmp")
             tmp.write_text(chosen.get("transcript", "") + "\n", encoding="utf-8")
             tmp.chmod(0o644)

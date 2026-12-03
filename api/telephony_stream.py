@@ -70,7 +70,7 @@ from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, URDU_QUEUE
 from .telephony_audio import FRAME_BYTES, PHONE_SAMPLE_RATE, ULAW_SILENCE
 from .telephony_session import render_ulaw
 from .text_pipeline import prepare_text
-from .voices import get_voice
+from .voices import ADMIN, get_voice, is_urdu
 
 router = APIRouter()
 
@@ -138,17 +138,19 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
         )
         return
     voice_id = data.get("voice_id")
-    if not isinstance(voice_id, str) or get_voice(voice_id) is None:
+    voice = get_voice(voice_id) if isinstance(voice_id, str) else None
+    # The socket authenticates with the owner's API key, so it acts as the
+    # admin: the owner's own voices only, never a member's (api/access.py).
+    if voice is None or voice.owner != ADMIN or not voice.has_consent:
         await websocket.send_json(
             {
                 "type": "error",
                 "code": "unknown_voice",
-                "detail": (
-                    "Unknown voice_id. Valid voices: mubashir-en-us, mubashir-en-gb, mubashir-ur."
-                ),
+                "detail": "Unknown voice_id. GET /v1/voices lists the voices you can use.",
             }
         )
         return
+    assert isinstance(voice_id, str)
     # Voice is checked before length (unlike POST /v1/tts) so the
     # text_too_long metric below always has a known voice_id.
     if len(text) > SETTINGS.max_chars:
@@ -198,7 +200,7 @@ async def _handle_stream_request(websocket: WebSocket, data: Any, token: str) ->
             {"type": "error", "code": "empty_text", "detail": "Text is empty after normalisation."}
         )
         return
-    slot = URDU_QUEUE if voice_id == "mubashir-ur" else SYNTHESIS_QUEUE  # audit P1-7
+    slot = URDU_QUEUE if is_urdu(voice_id) else SYNTHESIS_QUEUE  # audit P1-7
     acquired = await slot.acquire(f"{voice_id} (stream, {len(text)} chars)")
     if not acquired:
         latency_ms = (time.perf_counter() - t0) * 1000.0
