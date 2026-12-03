@@ -114,7 +114,9 @@ def _prosody_prompts(lines: list[str], lang: str) -> list[dict[str, str]]:
             elif m.group(3):
                 label = m.group(3)
             else:
-                out.append({"text": _clean(m.group(4)), "note": _clean(f"{title}. {label}".rstrip(". "))})
+                out.append(
+                    {"text": _clean(m.group(4)), "note": _clean(f"{title}. {label}".rstrip(". "))}
+                )
     else:
         first = lines[0]
         tail = first.split("—", 1)[1] if "—" in first else ""
@@ -195,7 +197,9 @@ def build(variant: str) -> list[dict[str, object]]:
                 add(pid, section, kind, _clean(first), note, roman)
             else:
                 extra = [ln.strip("()") for ln in lines[1:] if ln.startswith("(")]
-                text = _clean(" ".join([first, *[ln for ln in lines[1:] if not ln.startswith("(")]]))
+                text = _clean(
+                    " ".join([first, *[ln for ln in lines[1:] if not ln.startswith("(")]])
+                )
                 add(pid, section, kind, text, _clean(" ".join([note, *extra])))
     return prompts
 
