@@ -83,6 +83,26 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # HTTPS front for the web UI (2026-12-03). Browsers give a page the
+  # microphone (Record page) only over https or on localhost, so LAN users
+  # open https://<server-ip>:3443. Caddy's own local CA signs the
+  # certificate (deploy/Caddyfile); install.sh --lan sets the address in
+  # XPLOCLONE_HTTPS_SITES and copies the CA's root certificate to
+  # data/xploclone-local-ca.crt. Pinned by digest; Apache-2.0.
+  https:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    environment:
+      XPLOCLONE_HTTPS_SITES: ${XPLOCLONE_HTTPS_SITES:-https://localhost:3443}
+      XPLOCLONE_WEB_UPSTREAM: web:3000
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - xploclone-caddy:/data
+    ports:
+      - "${XPLOCLONE_WEB_BIND:-127.0.0.1}:3443:3443"
+    depends_on:
+      - web
+    restart: unless-stopped
+
   # Urdu engine (OmniVoice, CPU) — optional: only with the "urdu" profile
   # (install.sh --urdu writes COMPOSE_PROFILES=urdu and XPLOCLONE_URDU_URL
   # to .env). Own container because OmniVoice needs a newer transformers
@@ -109,3 +129,5 @@ services:
 volumes:
   xploclone-urdu-hf-cache:
   xploclone-library:
+  # Caddy's local CA + certificates: kept, so devices trust it once.
+  xploclone-caddy:

@@ -20,7 +20,7 @@ import { join } from "node:path";
 
 export const SESSION_COOKIE = "xploclone-web-session";
 export const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-export const MAX_SESSIONS = 20; // single owner: a few browsers at most
+export const MAX_SESSIONS = 60; // the owner + the people testing with him, a few browsers each
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 const ID_RE = /^[0-9a-f]{64}$/;
 
@@ -36,12 +36,33 @@ function idFor(token: string, key: string): string {
   return createHmac("sha256", key).update(`xploclone-web-session-v2:${token}`).digest("hex");
 }
 
-function readExpiry(file: string): number {
+export type SessionUser = { username: string; role: "admin" | "member" };
+const ADMIN: SessionUser = { username: "admin", role: "admin" };
+
+// File content: {"exp": <ms>, "u": <username>, "r": <role>} (2026-12-03,
+// member logins). A plain number is a session from before that change —
+// only the admin could log in then.
+function readSession(file: string): { exp: number; user: SessionUser } {
+  let raw: string;
   try {
-    return Number(readFileSync(file, "utf8"));
+    raw = readFileSync(file, "utf8");
   } catch {
-    return Number.NaN;
+    return { exp: Number.NaN, user: ADMIN };
   }
+  if (/^\d+$/.test(raw.trim())) return { exp: Number(raw), user: ADMIN };
+  try {
+    const d = JSON.parse(raw);
+    const role = d.r === "member" ? "member" : "admin";
+    const username = role === "admin" ? "admin" : String(d.u ?? "");
+    if (!/^[a-z][a-z0-9_.-]{2,31}$/.test(username)) return { exp: Number.NaN, user: ADMIN };
+    return { exp: Number(d.exp), user: { username, role } };
+  } catch {
+    return { exp: Number.NaN, user: ADMIN };
+  }
+}
+
+function readExpiry(file: string): number {
+  return readSession(file).exp;
 }
 
 function prune(dir: string, now: number): void {
@@ -75,7 +96,7 @@ function prune(dir: string, now: number): void {
 }
 
 /** New random session token, or null if no session secret is configured. */
-export function createSession(now: number = Date.now()): string | null {
+export function createSession(now: number = Date.now(), user: SessionUser = ADMIN): string | null {
   const key = secret();
   if (!key) return null;
   const dir = sessionDir();
@@ -83,25 +104,31 @@ export function createSession(now: number = Date.now()): string | null {
   prune(dir, now);
   const token = randomBytes(32).toString("hex");
   const file = join(dir, idFor(token, key));
-  writeFileSync(`${file}.tmp`, String(now + SESSION_TTL_MS), { mode: 0o600 });
+  const content = JSON.stringify({ exp: now + SESSION_TTL_MS, u: user.username, r: user.role });
+  writeFileSync(`${file}.tmp`, content, { mode: 0o600 });
   renameSync(`${file}.tmp`, file);
   return token;
 }
 
-export function verifySession(token: string | undefined | null, now: number = Date.now()): boolean {
-  if (!token || !TOKEN_RE.test(token)) return false;
+/** Who is logged in with this token, or null. */
+export function getSession(token: string | undefined | null, now: number = Date.now()): SessionUser | null {
+  if (!token || !TOKEN_RE.test(token)) return null;
   const key = secret();
-  if (!key) return false;
+  if (!key) return null;
   const file = join(sessionDir(), idFor(token, key));
-  const expires = readExpiry(file);
-  if (!Number.isFinite(expires)) return false;
-  if (expires <= now) {
+  const { exp, user } = readSession(file);
+  if (!Number.isFinite(exp)) return null;
+  if (exp <= now) {
     try {
       unlinkSync(file);
     } catch {}
-    return false;
+    return null;
   }
-  return true;
+  return user;
+}
+
+export function verifySession(token: string | undefined | null, now: number = Date.now()): boolean {
+  return getSession(token, now) !== null;
 }
 
 /** Logout: the token stops working everywhere, not only in this browser. */

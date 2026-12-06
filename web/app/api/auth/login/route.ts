@@ -1,9 +1,32 @@
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE, createSession, verifyPassword } from "@/lib/web-auth";
+import { SESSION_COOKIE, createSession, type SessionUser, verifyPassword } from "@/lib/web-auth";
 import { loginBlockedFor, recordLoginFailure } from "@/lib/web-rate-limit";
 
-// POST /api/auth/login { password } — single-owner login (M1).
-// Creates a new server-side session and sets it as an httpOnly cookie. No password is ever returned or logged.
+// POST /api/auth/login { username?, password } (M1; member logins 2026-12-03).
+// No username (or "admin"): the owner password from XPLOCLONE_WEB_PASSWORD_HASH.
+// Any other username: a member login, checked by the API (scrypt, api/users.py).
+// Creates a new server-side session and sets it as an httpOnly cookie. No
+// password is ever returned or logged.
+const API_URL = process.env.XPLOCLONE_API_URL ?? "http://localhost:8000";
+const API_KEY = process.env.XPLOCLONE_API_KEY ?? "";
+
+async function verifyMember(username: string, password: string): Promise<SessionUser | null> {
+  try {
+    const res = await fetch(`${API_URL}/v1/auth/verify`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${API_KEY}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok) return null;
+    const d = await res.json();
+    return d?.role === "member" && typeof d.username === "string"
+      ? { username: d.username, role: "member" }
+      : null;
+  } catch {
+    return null;
+  }
+}
 export async function POST(req: Request) {
   const wait = loginBlockedFor();
   if (wait > 0) {
@@ -14,11 +37,18 @@ export async function POST(req: Request) {
   }
   const body = await req.json().catch(() => null);
   const password = typeof body?.password === "string" ? body.password : "";
-  if (!verifyPassword(password)) {
-    recordLoginFailure();
-    return NextResponse.json({ detail: "Invalid password." }, { status: 401 });
+  const username = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
+  let user: SessionUser | null = null;
+  if (!username || username === "admin") {
+    user = verifyPassword(password) ? { username: "admin", role: "admin" } : null;
+  } else {
+    user = await verifyMember(username, password);
   }
-  const token = createSession(); // fresh random token per login (P1-4)
+  if (!user) {
+    recordLoginFailure();
+    return NextResponse.json({ detail: "Wrong username or password." }, { status: 401 });
+  }
+  const token = createSession(Date.now(), user); // fresh random token per login (P1-4)
   if (!token) {
     return NextResponse.json(
       { detail: "Web session is not configured on this server." },

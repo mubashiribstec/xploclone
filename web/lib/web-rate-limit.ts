@@ -4,7 +4,7 @@
 // one session cannot starve the others. In-memory, single instance —
 // acceptable for a single-owner admin UI; it resets on restart.
 
-import { SESSION_COOKIE, verifySession } from "./web-auth";
+import { SESSION_COOKIE, getSession, type SessionUser } from "./web-auth";
 
 const hits = new Map<string, number[]>();
 
@@ -19,18 +19,26 @@ export function allowSession(key: string, perMin = 60, windowS = 60): { allowed:
   return { allowed: true, retryAfter: 0 };
 }
 
-export function requireWebSession(req: Request): { ok: true; session: string } | { ok: false; status: number } {
+export function requireWebSession(
+  req: Request,
+): { ok: true; session: string; user: SessionUser } | { ok: false; status: number } {
   const cookie = req.headers.get("cookie") ?? "";
   const token = cookie
     .split(";")
     .map((p) => p.trim())
     .find((p) => p.startsWith(`${SESSION_COOKIE}=`))
     ?.slice(SESSION_COOKIE.length + 1);
-  if (!verifySession(token)) return { ok: false, status: 401 };
-  return { ok: true, session: token as string };
+  const user = getSession(token);
+  if (!user) return { ok: false, status: 401 };
+  return { ok: true, session: token as string, user };
 }
 
-// Failed-login limit (audit P1-4). A single owner, so one global bucket:
+/** Who the API should act for: the logged-in person (api/access.py). */
+export function identityHeaders(user: SessionUser): Record<string, string> {
+  return { "X-XploClone-User": user.username, "X-XploClone-Role": user.role };
+}
+
+// Failed-login limit (audit P1-4). One global bucket for all logins:
 // after 10 wrong passwords in a minute every login attempt gets 429 until
 // the minute passes. Slows password guessing; resets on restart.
 const loginFailures: number[] = [];

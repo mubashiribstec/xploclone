@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 export default function LoginPage() {
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -18,7 +19,7 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ username, password }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
@@ -47,19 +48,30 @@ export default function LoginPage() {
             </span>
             <div>
               <h1 className="text-xl font-bold tracking-tight">XploClone</h1>
-              <p className="text-xs text-zinc-500">Single-owner admin · v0.1.0</p>
+              <p className="text-xs text-zinc-500">Voice cloning · v0.1.0</p>
             </div>
           </div>
-          <h2 className="mt-6 text-lg font-semibold">Owner login</h2>
+          <h2 className="mt-6 text-lg font-semibold">Sign in</h2>
           <p className="mt-1 text-sm text-zinc-600">
-            Sign in with the owner password set on the server. There is no signup
-            and no password reset by email — if you lose it, set a new hash in{" "}
-            <code className="rounded bg-zinc-100 px-1 py-0.5 text-xs">
-              XPLOCLONE_WEB_PASSWORD_HASH
-            </code>{" "}
-            and restart the web service.
+            The owner leaves the username empty (or types <strong>admin</strong>). Team
+            members use the login the owner created for them. There is no signup; a
+            forgotten password is reset by the owner (Users page), and the owner&apos;s own
+            with <code className="rounded bg-zinc-100 px-1 py-0.5 text-xs">bash install.sh --reset-password</code>.
           </p>
           <form onSubmit={submit} className="mt-6">
+            <label className="block text-sm font-medium" htmlFor="username">
+              Username <span className="font-normal text-zinc-500">(empty for the owner)</span>
+            </label>
+            <input
+              id="username"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              autoComplete="username"
+              autoCapitalize="none"
+              placeholder="admin"
+              className="mb-4 mt-2 w-full rounded-lg border border-zinc-300 bg-white p-3 text-sm focus:border-indigo-500"
+            />
             <label className="block text-sm font-medium" htmlFor="password">
               Password
             </label>
@@ -70,7 +82,7 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
-                placeholder="Enter your owner password"
+                placeholder="Your password"
                 className="w-full rounded-lg border border-zinc-300 bg-white p-3 pr-20 text-sm focus:border-indigo-500"
               />
               <button
@@ -98,7 +110,7 @@ export default function LoginPage() {
           )}
         </div>
         <p className="mt-4 text-center text-xs text-zinc-500">
-          Mubashir Ali&apos;s voice only · English (US / British) in Phase 1
+          Each person&apos;s voice is used only by that person
         </p>
       </div>
     </main>

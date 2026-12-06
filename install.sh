@@ -423,7 +423,14 @@ if [ "$LAN" -eq 1 ]; then
   set_env_key XPLOCLONE_WEB_BIND 0.0.0.0
   # Plain http on the LAN: browsers drop Secure cookies there (login loop).
   set_env_key XPLOCLONE_WEB_COOKIE_SECURE 0
-  log "--lan: the web UI will listen on all network interfaces (port 3000). The API stays on 127.0.0.1."
+  # HTTPS on port 3443 for the Record page (browsers allow the microphone
+  # only over https): one site per IPv4 address of this machine.
+  HTTPS_SITES="https://localhost:3443"
+  for ip in $(hostname -I 2>/dev/null); do
+    case "$ip" in *:*|127.*) ;; *) HTTPS_SITES="$HTTPS_SITES, https://$ip:3443" ;; esac
+  done
+  set_env_key XPLOCLONE_HTTPS_SITES "$HTTPS_SITES"
+  log "--lan: the web UI will listen on all network interfaces (http :3000, https :3443). The API stays on 127.0.0.1."
 fi
 
 mkdir -p api/reference
@@ -565,7 +572,18 @@ curl -fsS http://127.0.0.1:8000/v1/voices 2>/dev/null \
   | sed 's/"voice_id":"\([a-z-]*\)".*"status":"\([a-z]*\)"/[xploclone]   voice \1: \2/' || true
 VM_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 if [ "$LAN" -eq 1 ] || grep -q '^XPLOCLONE_WEB_BIND=0.0.0.0' .env; then
-  log "Web UI (from any PC on your network): http://${VM_IP:-<this-vm-ip>}:3000/login"
+  log "Web UI (from any PC on your network): https://${VM_IP:-<this-vm-ip>}:3443/login"
+  log "  (or http://${VM_IP:-<this-vm-ip>}:3000/login — but the Record page needs the https address for the microphone)"
+  # Caddy's local CA root: install it on your PCs/phones to remove the
+  # browser warning (docs/INSTALL.md, "HTTPS on your network").
+  mkdir -p data
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if $COMPOSE cp https:/data/caddy/pki/authorities/local/root.crt data/xploclone-local-ca.crt >/dev/null 2>&1; then
+      log "  Browser warning \"not trusted\" is expected the first time. To remove it, install data/xploclone-local-ca.crt on each device."
+      break
+    fi
+    sleep 2
+  done
 else
   log "Web UI on this machine: http://localhost:3000/login"
   log "From another PC, either re-run with --lan, or tunnel over SSH:"

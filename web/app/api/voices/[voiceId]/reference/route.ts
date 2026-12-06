@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readBodyCapped, requestApi } from "@/lib/api-request";
-import { allowSession, requireWebSession } from "@/lib/web-rate-limit";
+import { allowSession, identityHeaders, requireWebSession } from "@/lib/web-rate-limit";
 
 // PUT /api/voices/<voice_id>/reference — owner uploads a recording of their
 // OWN voice as the reference clip of an English voice (design change
@@ -48,6 +48,7 @@ export async function PUT(req: Request, ctx: { params: Promise<{ voiceId: string
       `${API_URL}/v1/voices/${encodeURIComponent(voiceId)}/reference`,
       {
         Authorization: `Bearer ${API_KEY}`,
+        ...identityHeaders(session.user),
         "Content-Type": req.headers.get("content-type") ?? "application/octet-stream",
         "X-Own-Voice-Confirmed": req.headers.get("x-own-voice-confirmed") ?? "",
         "X-Upload-Filename": req.headers.get("x-upload-filename") ?? "",

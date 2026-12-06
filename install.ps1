@@ -197,7 +197,15 @@ if ($Lan) {
   Set-EnvKey "XPLOCLONE_WEB_BIND" "0.0.0.0"
   # Plain http on the LAN: browsers drop Secure cookies there (login loop).
   Set-EnvKey "XPLOCLONE_WEB_COOKIE_SECURE" "0"
-  Log "-Lan: the web UI will listen on all network interfaces (port 3000). The API stays on 127.0.0.1."
+  # HTTPS on port 3443 for the Record page (microphone needs https).
+  $sites = @("https://localhost:3443")
+  try {
+    $ips = [System.Net.Dns]::GetHostAddresses([System.Net.Dns]::GetHostName()) |
+      Where-Object { $_.AddressFamily -eq "InterNetwork" -and -not $_.ToString().StartsWith("127.") }
+    foreach ($ip in $ips) { $sites += "https://$($ip):3443" }
+  } catch { }
+  Set-EnvKey "XPLOCLONE_HTTPS_SITES" ($sites -join ", ")
+  Log "-Lan: the web UI will listen on all network interfaces (http :3000, https :3443). The API stays on 127.0.0.1."
 }
 New-Item -ItemType Directory -Force -Path api\reference | Out-Null
 if (-not (Test-Path api\reference\.gitkeep)) { New-Item -ItemType File -Path api\reference\.gitkeep | Out-Null }
@@ -296,7 +304,8 @@ Write-Host ""
 Log "Done. Mode: $Mode"
 if ($voices) { foreach ($v in $voices.voices) { Log "  voice $($v.voice_id): $($v.status)" } }
 if ((Get-EnvKey "XPLOCLONE_WEB_BIND") -eq "0.0.0.0") {
-  Log "Web UI (from any PC on your network): http://<this-pc-ip>:3000/login  (ipconfig shows the IP)"
+  Log "Web UI (from any PC on your network): https://<this-pc-ip>:3443/login  (ipconfig shows the IP)"
+  Log "  The Record page needs the https address (microphone). The browser warns once: the certificate is made by this PC."
 } else {
   Log "Web UI on this machine: http://localhost:3000/login  (re-run with -Lan for other PCs)"
 }

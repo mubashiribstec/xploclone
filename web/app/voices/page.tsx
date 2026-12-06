@@ -9,14 +9,20 @@ type Voice = {
   language: string;
   accent: string;
   engine: string;
-  status: "loaded" | "unavailable";
+  status: "loaded" | "unavailable" | "needs_consent";
   description: string;
+  variant: "en-us" | "en-gb" | "ur";
+  person: string;
+  label: string;
+  builtin: boolean;
+  consent: boolean;
+  mine?: boolean;
+  can_delete?: boolean;
 };
 
-// Upload a recording of the owner's OWN voice as an English voice's
-// reference clip (design change 2026-12-02 — owner request). Voices are
-// still the 3 hardcoded ones: nothing here creates a voice, and Urdu is
-// refused server-side. Guards: api/reference_upload.py.
+// Upload a recording of YOUR OWN voice as a reference clip (2026-12-02;
+// since 2026-12-03 every person has their own voices). Guards:
+// api/reference_upload.py and api/access.py.
 function ReferenceUpload({
   voiceId,
   onDone,
@@ -130,9 +136,9 @@ function ReferenceUpload({
   );
 }
 
-// Voices page: the 3 hardcoded voices, with live status from the API
-// via the /api/voices proxy. No voice can be created or deleted here
-// (PLAN-v2 §2.1); the English voices accept the owner's own recording.
+// Voices page: the logged-in person's voices (the owner's built-in ones,
+// or a team member's own), with live status. A new voice is unusable until
+// its consent statement is recorded on the Record page.
 type Clip = {
   id: string;
   original_name: string;
@@ -288,6 +294,96 @@ function Recordings({ voiceId, refreshKey, onChange }: { voiceId: string; refres
   );
 }
 
+const VARIANTS = [
+  { id: "en-us", label: "English (US)" },
+  { id: "en-gb", label: "English (British)" },
+  { id: "ur", label: "Urdu (experimental)" },
+];
+
+function AddVoice({ onAdded }: { onAdded: (voiceId: string) => void }) {
+  const [person, setPerson] = useState("");
+  const [variant, setVariant] = useState("en-us");
+  const [own, setOwn] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  async function add() {
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await fetch("/api/voices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ person: person.trim(), variant }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setPerson("");
+        setOwn(false);
+        onAdded(d.voice_id);
+      } else {
+        setErr(d?.detail?.message ?? `Could not add the voice (HTTP ${res.status}).`);
+      }
+    } catch {
+      setErr("Could not reach the server.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="mt-6 rounded-2xl border border-indigo-200 bg-indigo-50/60 p-5">
+      <h2 className="text-base font-semibold">Add a voice — your own</h2>
+      <p className="mt-1 text-sm text-zinc-600">
+        One voice per language and accent. Only you can use the voices you add. Next step:
+        the Record page, where you first read a short consent statement, then the prompts.
+      </p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <label className="text-sm">
+          <span className="mb-1 block font-medium">Your name</span>
+          <input
+            value={person}
+            onChange={(e) => setPerson(e.target.value.slice(0, 60))}
+            placeholder="e.g. Ali Khan"
+            className="w-56 rounded-lg border border-zinc-300 bg-white p-2 text-sm"
+          />
+        </label>
+        <label className="text-sm">
+          <span className="mb-1 block font-medium">Language</span>
+          <select
+            value={variant}
+            onChange={(e) => setVariant(e.target.value)}
+            className="rounded-lg border border-zinc-300 bg-white p-2 text-sm"
+          >
+            {VARIANTS.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
+          This will be my own voice
+        </label>
+        <button
+          type="button"
+          onClick={() => void add()}
+          disabled={busy || !own || person.trim().length < 2}
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy ? "Adding…" : "Add voice"}
+        </button>
+      </div>
+      {err && (
+        <p role="alert" className="mt-2 text-sm text-red-700">
+          {err}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export default function VoicesPage() {
   const router = useRouter();
   const [voices, setVoices] = useState<Voice[]>([]);
@@ -323,8 +419,8 @@ export default function VoicesPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Voices</h1>
           <p className="mt-1 text-sm text-zinc-600">
-            Only Mubashir Ali&apos;s voice, in three variants at most. No other voice can be
-            added — you can only upload recordings of your own voice.
+            Your voices. Each voice is used only by the person it belongs to — nobody else,
+            the owner included, can generate with it.
           </p>
         </div>
         <button
@@ -351,23 +447,26 @@ export default function VoicesPage() {
           </button>
         </div>
       )}
+      <AddVoice onAdded={(id) => router.push(`/record?voice=${encodeURIComponent(id)}`)} />
       {state === "loading" && voices.length === 0 ? (
         <p className="mt-6 text-sm text-zinc-500">Loading voices…</p>
       ) : (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {voices.map((v) => {
             const loaded = v.status === "loaded";
-            const isUrdu = v.voice_id === "mubashir-ur";
+            const needsConsent = v.status === "needs_consent";
+            const isUrdu = v.variant === "ur";
             // The API reports "omnivoice" only when the Urdu engine is installed.
             const urduOff = isUrdu && v.engine !== "omnivoice";
             return (
               <article key={v.voice_id} className="flex flex-col rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="text-base font-semibold">
-                    {v.language === "en-US" ? "English (US)" : v.language === "en-GB" ? "English (British)" : "Urdu"}
+                    {v.person ? `${v.person} — ` : ""}
+                    {v.label}
                   </h2>
                   <Badge tone={loaded ? "green" : urduOff ? "grey" : "amber"}>
-                    {loaded ? "Ready" : urduOff ? "Not installed" : "Unavailable"}
+                    {loaded ? "Ready" : urduOff ? "Not installed" : needsConsent ? "Needs consent" : "Unavailable"}
                   </Badge>
                 </div>
                 <p className="mt-1 font-mono text-xs text-zinc-500">{v.voice_id}</p>
@@ -377,7 +476,37 @@ export default function VoicesPage() {
                   <div className="flex justify-between"><dt>Engine</dt><dd>{v.engine}</dd></div>
                   <div className="flex justify-between"><dt>Status</dt><dd>{v.status}</dd></div>
                 </dl>
-                {urduOff ? (
+                <div className="mt-3 flex gap-2">
+                  <a
+                    href={`/record?voice=${encodeURIComponent(v.voice_id)}`}
+                    className="flex-1 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-center text-sm font-medium text-indigo-800 hover:bg-indigo-100"
+                  >
+                    {needsConsent ? "Record consent →" : "Record prompts →"}
+                  </a>
+                  {v.can_delete && !v.builtin && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm(`Delete ${v.person} — ${v.label}, with all its recordings and generated audio?`)) return;
+                        const res = await fetch(`/api/voices/${encodeURIComponent(v.voice_id)}`, { method: "DELETE" });
+                        if (!res.ok) {
+                          const d = await res.json().catch(() => ({}));
+                          window.alert(d?.detail?.message ?? `Delete failed (HTTP ${res.status}).`);
+                        }
+                        void load();
+                      }}
+                      className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+                {needsConsent ? (
+                  <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+                    This voice cannot be used yet. On the Record page, read the consent
+                    statement first (about 10 seconds) — then upload or record your voice.
+                  </p>
+                ) : urduOff ? (
                   <p className="mt-4 rounded-lg bg-zinc-100 p-3 text-xs text-zinc-600">
                     The Urdu engine is not installed. On the server run{" "}
                     <code>bash install.sh --lan --urdu</code> (needs about 4.5 GB more RAM and
@@ -400,7 +529,7 @@ export default function VoicesPage() {
                     sounds like you. Slow on a CPU (minutes per sentence).
                   </p>
                 )}
-                {!urduOff && (
+                {!urduOff && !needsConsent && (
                   <ReferenceUpload
                     voiceId={v.voice_id}
                     needsTranscript={isUrdu}
@@ -410,7 +539,7 @@ export default function VoicesPage() {
                     }}
                   />
                 )}
-                {!urduOff && (
+                {!urduOff && !needsConsent && (
                   <Recordings voiceId={v.voice_id} refreshKey={refreshKey} onChange={() => void load()} />
                 )}
               </article>
@@ -420,15 +549,14 @@ export default function VoicesPage() {
       )}
       {state === "ok" && voices.length === 0 && (
         <p className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 text-sm text-zinc-600">
-          The API returned no voices. That is unexpected — the API always returns the 3
-          hardcoded voices. Check the Health page.
+          You have no voices yet. Add one above, then record it on the Record page.
         </p>
       )}
       <p className="mt-6 text-sm text-zinc-600">
         A voice reports <code className="rounded bg-zinc-100 px-1">unavailable</code> until
-        its reference recording is on the server — upload one above (what to record:{" "}
-        <code className="rounded bg-zinc-100 px-1">docs/recording-scripts/</code>). Urdu
-        also needs the optional Urdu engine (see{" "}
+        it has a recording — record prompts on the Record page (then &quot;Use my takes as
+        the voice&quot;) or upload a recording above. Urdu also needs the optional Urdu
+        engine (see{" "}
         <code className="rounded bg-zinc-100 px-1">docs/URDU-ENGINE.md</code>).
       </p>
     </main>
