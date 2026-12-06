@@ -46,7 +46,10 @@ PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
 PROMPT_ID_RE = re.compile(r"^[A-Za-z0-9-]{3,40}$")
 MAX_TAKE_BYTES = 40 * 1024 * 1024  # a 5-minute WAV at 48 kHz/16-bit is ~29 MB
 GAP_S = 0.25
-REFERENCE_TARGET_S = {"en-us": 20.0, "en-gb": 20.0, "ur": 18.0}
+# Urdu: OmniVoice re-reads the whole clip at every step, so its length sets
+# speed and RAM (measured 2026-12-03, 2 vCPUs: 14 s clip 5.9 GB / 358 s,
+# 6.6 s clip 3.6 GB / 213 s, but similarity 0.78 -> 0.61). 12 s balances them.
+REFERENCE_TARGET_S = {"en-us": 20.0, "en-gb": 20.0, "ur": 12.0}
 _LOCK = threading.Lock()
 
 CONSENT_TEXT = {

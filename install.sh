@@ -179,11 +179,13 @@ if [ -n "$DISK_GB" ]; then
   log "Disk free here: ${DISK_GB} GB"
   [ "$DISK_GB" -ge 10 ] || warn "Less than 10 GB free disk — the images + model need about 10 GB."
 fi
+HAS_AVX2=1
 if [ -r /proc/cpuinfo ]; then
   if grep -qw avx2 /proc/cpuinfo; then
     log "CPU vector instructions: AVX2 available"
   else
-    warn "The CPU does not show AVX2. On ESXi this usually means EVC mode or the VM's CPU compatibility hides it; CPU synthesis will be much slower. Fix: set the VM's EVC mode to the host CPU generation (or disable EVC for this VM), then reboot the VM."
+    HAS_AVX2=0
+    warn "The CPU does not show AVX2. On ESXi this usually means EVC mode or the VM's CPU compatibility hides it. Measured (2 vCPUs, 2026-12-03): Urdu is 3.6-3.8x slower without AVX2. Fix: set the VM's EVC mode to the host CPU generation (Haswell or newer) or disable EVC for this VM, then reboot the VM."
   fi
 fi
 
@@ -406,6 +408,15 @@ if [ "$URDU" -eq 1 ]; then
   set_env_key COMPOSE_PROFILES urdu
   set_env_key XPLOCLONE_URDU_URL http://urdu:8001
   set_env_key XPLOCLONE_URDU_THREADS "$CPU_CORES"
+  # Decoding steps: 8 halves the time on a small CPU for a small loss in
+  # similarity (measured 2026-12-03, 2 vCPUs without AVX2: 358 s -> 173 s
+  # for a 3.6 s sentence; similarity 0.78 -> 0.74; Whisper still exact).
+  if [ "${CPU_CORES:-0}" -le 2 ] || [ "$HAS_AVX2" -eq 0 ]; then
+    set_env_key XPLOCLONE_URDU_STEPS 8
+    log "Urdu: small CPU or no AVX2 — using 8 decoding steps (about 2x faster)."
+  else
+    set_env_key XPLOCLONE_URDU_STEPS 16
+  fi
   # Shared secret API <-> Urdu container (audit P2); kept if already set.
   # Appended with the printf builtin, never via sed on a command line.
   if ! grep -q '^XPLOCLONE_URDU_TOKEN=..' .env; then

@@ -86,7 +86,7 @@ function ReferenceUpload({
       <p className="font-medium text-zinc-900">Upload your recording</p>
       <p className="text-zinc-600">
         {needsTranscript
-          ? "A 5–20 s clip of your own clear speech (wav, mp3, m4a, opus). It can be English — the Urdu engine copies the voice across languages. Clip length is a trade-off: shorter = faster but sounds less like you (measured: a 4 s clip was 3× faster than 14 s, similarity 0.55 vs 0.76). Around 8–12 s is a good start. Add several; the clearest one is used."
+          ? "A 5–20 s clip of your own clear speech (wav, mp3, m4a, opus). It can be English — the Urdu engine copies the voice across languages. Clip length is a trade-off: the engine re-reads the whole clip for every word, so a shorter clip is faster and needs less memory but sounds less like you (measured on a 2-core CPU: 14 s clip 358 s per sentence and 5.9 GB RAM, similarity 0.78; 6.6 s clip 213 s, 3.6 GB, 0.61). About 10–12 s is a good balance. Add several; the clearest one is used."
           : "Your own clear speech (wav, mp3, m4a, opus; up to 5 min, 25 MB). Add several: the clearest 15 s across all of them is used automatically — that is all the voice engine reads."}
       </p>
       <input

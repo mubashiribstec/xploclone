@@ -180,6 +180,10 @@ if ($Urdu) {
   Set-EnvKey "COMPOSE_PROFILES" "urdu"
   Set-EnvKey "XPLOCLONE_URDU_URL" "http://urdu:8001"
   Set-EnvKey "XPLOCLONE_URDU_THREADS" "$cores"
+  # 8 decoding steps on a small CPU: about 2x faster, small similarity loss
+  # (measured 2026-12-03, see install.sh). AVX2 cannot be checked reliably
+  # from PowerShell, so only the core count decides here.
+  Set-EnvKey "XPLOCLONE_URDU_STEPS" $(if ($cores -le 2) { "8" } else { "16" })
   # Shared secret API <-> Urdu container (audit P2); kept if already set.
   if (-not (Get-EnvKey "XPLOCLONE_URDU_TOKEN")) { Set-EnvKey "XPLOCLONE_URDU_TOKEN" (HexSecret 32) }
 } elseif ((Get-EnvKey "COMPOSE_PROFILES") -like "*urdu*") {

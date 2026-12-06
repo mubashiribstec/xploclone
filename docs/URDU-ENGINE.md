@@ -50,6 +50,37 @@ A shorter clip is 2.5–3× faster but sounds less like you. Around 8–12 s is
 a sensible start (not measured). Replace the clip any time on the Voices
 page.
 
+### On a small VM: 2 vCPUs, no AVX2 (measured 2026-12-03)
+
+Owner report: on his ESXi VM (2 vCPUs, no AVX2, 7.8 GB RAM, swap almost
+full) two short Urdu sentences ran for 25+ minutes. Reproduced in the
+sandbox with `scripts/benchmark/urdu_measure.py` in the Urdu image limited
+to 2 CPUs, AVX2 switched off (`ATEN_CPU_CAPABILITY=default`,
+`ONEDNN_MAX_CPU_ISA=SSE41`, `MKL_ENABLE_INSTRUCTIONS=SSE4_2`), synthetic
+flite reference voice. One take per cell — an indication, not a ranking.
+Similarity: `similarity.py` method (ECAPA, 16 kHz); intelligibility: Whisper
+medium, character error rate (a floor check only).
+
+| Reference clip | Steps | AVX2 | Sentence 1 (~1.5 s) | Sentence 2 (~3.7 s) | Peak RAM | Similarity (s2) | Whisper CER (s2) |
+|---|---|---|---|---|---|---|---|
+| 14.3 s | 16 | off | 304 s | 358 s | 5.9 GB | 0.78 | 0.00 |
+| 14.3 s | 8 | off | 158 s | 173 s | 5.9 GB | 0.74 | 0.00 |
+| 6.6 s | 16 | off | 156 s | 213 s | 3.6 GB | 0.61 | 0.00 |
+| 6.6 s | 8 | off | 82 s | 104 s | 3.6 GB | 0.55 | 0.11 (a doubled word) |
+| 14.3 s | 16 | **on** | 85 s | 95 s | 5.9 GB | 0.75 | 0.00 |
+
+What this means, in order of effect:
+1. **Turn on AVX2** (ESXi: the VM's EVC mode / CPU compatibility hides it;
+   set EVC to Haswell or newer, or disable EVC for the VM, then reboot):
+   3.6–3.8x faster, no quality cost.
+2. **Give the VM RAM**: Urdu with a 14 s clip peaks at 5.9 GB on its own;
+   with English loaded too, 8 GB swaps — that is where 25 minutes comes
+   from. 12 GB+ recommended.
+3. **8 decoding steps** (`XPLOCLONE_URDU_STEPS=8`, set by the installer on
+   2 vCPUs or without AVX2): about 2x faster, small similarity cost.
+4. **Clip length** trades likeness for speed and RAM; ~10–12 s is the
+   balance (the Record page builds a 12 s Urdu reference from your takes).
+
 ### Reproduce (added 2026-12-03)
 
 `scripts/benchmark/urdu_measure.py` fixes the inputs of the speed table
