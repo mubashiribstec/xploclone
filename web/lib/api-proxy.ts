@@ -26,14 +26,19 @@ export async function proxyToApi(req: Request, path: string, opts: Options = {})
   if (!session.ok) {
     return NextResponse.json({ detail: "Web login required." }, { status: session.status });
   }
-  const limited = allowSession(`proxy:${session.session}`, opts.perMin ?? 240);
+  // One bucket per (method, API area, limit): before 2026-12-03 all
+  // proxy calls shared one bucket, so a route with a low limit (10/min)
+  // refused after any 10 other calls — found in the Record-page e2e test.
+  const perMin = opts.perMin ?? 240;
+  const route = path.split("?")[0].split("/").slice(0, 3).join("/"); // e.g. /v1/voices
+  const method = opts.method ?? "GET";
+  const limited = allowSession(`proxy:${method}:${route}:${perMin}:${session.session}`, perMin);
   if (!limited.allowed) {
     return NextResponse.json(
       { detail: { code: "rate_limited", message: "Too many requests — wait a minute." } },
       { status: 429, headers: { "Retry-After": String(limited.retryAfter) } },
     );
   }
-  const method = opts.method ?? "GET";
   const headers: Record<string, string> = {
     Authorization: `Bearer ${API_KEY}`,
     ...identityHeaders(session.user),

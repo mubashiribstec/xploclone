@@ -96,7 +96,17 @@ def consent_prompt(voice: Voice) -> dict[str, Any]:
 
 
 def prompts_for(voice: Voice) -> list[dict[str, Any]]:
-    return [consent_prompt(voice), *_variant_prompts(voice.variant)]
+    """Consent first, then the sentences, then the sustained vowels.
+
+    The scripts put the vowel baseline first; on the Record page it comes
+    last (2026-12-03, found in the end-to-end test): nine held vowels
+    before any sentence meant a new voice could not be built from the
+    first takes. The baseline only has to be in the same session, same
+    mic and gain — which a Record-page session is."""
+    prompts = _variant_prompts(voice.variant)
+    vowels = [p for p in prompts if p["kind"] == "vowel"]
+    rest = [p for p in prompts if p["kind"] != "vowel"]
+    return [consent_prompt(voice), *rest, *vowels]
 
 
 def find_prompt(voice: Voice, prompt_id: str) -> dict[str, Any] | None:
