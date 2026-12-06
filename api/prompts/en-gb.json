@@ -1,0 +1,898 @@
+{
+ "variant": "en-gb",
+ "source": "docs/recording-scripts/en-gb.md",
+ "generated_by": "scripts/record/build_prompts.py",
+ "prompts": [
+  {
+   "id": "en-gb-0-a-modal",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "ah",
+   "transcript": "ah",
+   "note": "Hold ah (as in father) 3–5 s, steady pitch — modal: your normal speaking voice.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-a-breathy",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "ah",
+   "transcript": "ah",
+   "note": "Hold ah (as in father) 3–5 s, steady pitch — breathy: deliberately breathy: audible air, soft — not a whisper.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-a-creaky",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "ah",
+   "transcript": "ah",
+   "note": "Hold ah (as in father) 3–5 s, steady pitch — creaky: vocal fry: very low and crackly; stop if it hurts.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-i-modal",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "ee",
+   "transcript": "ee",
+   "note": "Hold ee (as in see) 3–5 s, steady pitch — modal: your normal speaking voice.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-i-breathy",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "ee",
+   "transcript": "ee",
+   "note": "Hold ee (as in see) 3–5 s, steady pitch — breathy: deliberately breathy: audible air, soft — not a whisper.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-i-creaky",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "ee",
+   "transcript": "ee",
+   "note": "Hold ee (as in see) 3–5 s, steady pitch — creaky: vocal fry: very low and crackly; stop if it hurts.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-u-modal",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "oo",
+   "transcript": "oo",
+   "note": "Hold oo (as in food) 3–5 s, steady pitch — modal: your normal speaking voice.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-u-breathy",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "oo",
+   "transcript": "oo",
+   "note": "Hold oo (as in food) 3–5 s, steady pitch — breathy: deliberately breathy: audible air, soft — not a whisper.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-0-u-creaky",
+   "section": "0. Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "oo",
+   "transcript": "oo",
+   "note": "Hold oo (as in food) 3–5 s, steady pitch — creaky: vocal fry: very low and crackly; stop if it hurts.",
+   "max_seconds": 15
+  },
+  {
+   "id": "en-gb-A01",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "Hello, thank you for speaking with me today.",
+   "transcript": "Hello, thank you for speaking with me today.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A02",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "The role is based in Manchester, about twelve miles from your postcode.",
+   "transcript": "The role is based in Manchester, about twelve miles from your postcode.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A03",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "We offer free online tools with no signup and no hidden charges.",
+   "transcript": "We offer free online tools with no signup and no hidden charges.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A04",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "Your application has been received and is being reviewed.",
+   "transcript": "Your application has been received and is being reviewed.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A05",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "The interview will last around thirty minutes.",
+   "transcript": "The interview will last around thirty minutes.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A06",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "Please bring a valid photo ID and your right to work documents.",
+   "transcript": "Please bring a valid photo ID and your right to work documents.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A07",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "Our office opens at nine in the morning and closes at five.",
+   "transcript": "Our office opens at nine in the morning and closes at five.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A08",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "The training starts on Monday and runs for two full weeks.",
+   "transcript": "The training starts on Monday and runs for two full weeks.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A09",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "You can download the file, edit it, and share it in seconds.",
+   "transcript": "You can download the file, edit it, and share it in seconds.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-A10",
+   "section": "A. Statements",
+   "kind": "sentence",
+   "text": "This calculator is completely free and works in your browser.",
+   "transcript": "This calculator is completely free and works in your browser.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B11",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "Would Tuesday at ten a m work for an interview?",
+   "transcript": "Would Tuesday at ten a m work for an interview?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B12",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "Are you available to start work next Monday?",
+   "transcript": "Are you available to start work next Monday?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B13",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "Do you have experience in care work or hospitality?",
+   "transcript": "Do you have experience in care work or hospitality?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B14",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "How far do you live from the city centre?",
+   "transcript": "How far do you live from the city centre?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B15",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "Can you work weekends and night shifts if needed?",
+   "transcript": "Can you work weekends and night shifts if needed?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B16",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "What is the best number to reach you on?",
+   "transcript": "What is the best number to reach you on?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B17",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "Have you worked in a warehouse before?",
+   "transcript": "Have you worked in a warehouse before?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-B18",
+   "section": "B. Questions (rising intonation)",
+   "kind": "sentence",
+   "text": "Would you like me to send the details by email?",
+   "transcript": "Would you like me to send the details by email?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C19",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "One, two, three, four, five, six, seven, eight, nine, ten.",
+   "transcript": "One, two, three, four, five, six, seven, eight, nine, ten.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C20",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "Eleven, twelve, twenty, thirty, forty, fifty, sixty, seventy, eighty, ninety, one hundred.",
+   "transcript": "Eleven, twelve, twenty, thirty, forty, fifty, sixty, seventy, eighty, ninety, one hundred.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C21",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "The pay is thirteen pounds fifty per hour.",
+   "transcript": "The pay is thirteen pounds fifty per hour.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C22",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "The salary is twenty eight thousand pounds a year.",
+   "transcript": "The salary is twenty eight thousand pounds a year.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C23",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "Your shift starts at seven thirty in the morning.",
+   "transcript": "Your shift starts at seven thirty in the morning.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C24",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "The meeting is on the twenty third of October, twenty twenty six.",
+   "transcript": "The meeting is on the twenty third of October, twenty twenty six.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C25",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "Please call zero seven seven zero zero nine zero zero four six one.",
+   "transcript": "Please call zero seven seven zero zero nine zero zero four six one.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C26",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "The postcode is S W 1 A 1 A A, and the second one is M 1 1 A E.",
+   "transcript": "The postcode is S W 1 A 1 A A, and the second one is M 1 1 A E.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C27",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "The discount is twenty percent off the regular price.",
+   "transcript": "The discount is twenty percent off the regular price.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-C28",
+   "section": "C. Numbers, money, dates, postcodes",
+   "kind": "sentence",
+   "text": "The file is two hundred and fifty kilobytes, and it took three seconds to convert.",
+   "transcript": "The file is two hundred and fifty kilobytes, and it took three seconds to convert.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D29",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "Thank you for your time today, Sarah. I will pass your details to the hiring manager.",
+   "transcript": "Thank you for your time today, Sarah. I will pass your details to the hiring manager.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D30",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "The client is looking for two care assistants for the night shift in Kingsbury.",
+   "transcript": "The client is looking for two care assistants for the night shift in Kingsbury.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D31",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "The hourly rate is twelve pounds fifty, paid weekly on Friday.",
+   "transcript": "The hourly rate is twelve pounds fifty, paid weekly on Friday.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D32",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "You will need a D B S check before you can start.",
+   "transcript": "You will need a D B S check before you can start.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D33",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "The job is temporary to start, with a chance of going permanent.",
+   "transcript": "The job is temporary to start, with a chance of going permanent.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D34",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "Can you confirm your postcode so I can check the distance to the site?",
+   "transcript": "Can you confirm your postcode so I can check the distance to the site?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D35",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "The interview is at our Manchester office, about forty minutes by bus.",
+   "transcript": "The interview is at our Manchester office, about forty minutes by bus.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-D36",
+   "section": "D. Recruitment phrases (Xplogent)",
+   "kind": "sentence",
+   "text": "If you are interested, I can book you in for Thursday morning.",
+   "transcript": "If you are interested, I can book you in for Thursday morning.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-E37",
+   "section": "E. Product phrases (xplosole)",
+   "kind": "sentence",
+   "text": "Merge your PDFs for free, no signup, no watermark.",
+   "transcript": "Merge your PDFs for free, no signup, no watermark.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-E38",
+   "section": "E. Product phrases (xplosole)",
+   "kind": "sentence",
+   "text": "Remove the background from any photo in seconds.",
+   "transcript": "Remove the background from any photo in seconds.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-E39",
+   "section": "E. Product phrases (xplosole)",
+   "kind": "sentence",
+   "text": "Compress your images without losing quality.",
+   "transcript": "Compress your images without losing quality.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-E40",
+   "section": "E. Product phrases (xplosole)",
+   "kind": "sentence",
+   "text": "This age calculator shows your exact age in years, months, and days.",
+   "transcript": "This age calculator shows your exact age in years, months, and days.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-E41",
+   "section": "E. Product phrases (xplosole)",
+   "kind": "sentence",
+   "text": "Try more than two hundred and fifty free tools on xplosole dot com.",
+   "transcript": "Try more than two hundred and fifty free tools on xplosole dot com.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-F42",
+   "section": "F. Accent minimal set (use each word in a sentence)",
+   "kind": "sentence",
+   "text": "I parked the car near the park after driving past the bath shop.",
+   "transcript": "I parked the car near the park after driving past the bath shop.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-F43",
+   "section": "F. Accent minimal set (use each word in a sentence)",
+   "kind": "sentence",
+   "text": "We will dance on Saturday, and I will check the schedule on Sunday.",
+   "transcript": "We will dance on Saturday, and I will check the schedule on Sunday.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-F44",
+   "section": "F. Accent minimal set (use each word in a sentence)",
+   "kind": "sentence",
+   "text": "I like tomato soup, but I never put herb in it.",
+   "transcript": "I like tomato soup, but I never put herb in it.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-F45",
+   "section": "F. Accent minimal set (use each word in a sentence)",
+   "kind": "sentence",
+   "text": "Please bring water, and do it better than last time.",
+   "transcript": "Please bring water, and do it better than last time.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-F46",
+   "section": "F. Accent minimal set (use each word in a sentence)",
+   "kind": "sentence",
+   "text": "What about the laugh we heard near the grass by the clerk's office?",
+   "transcript": "What about the laugh we heard near the grass by the clerk's office?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-F47",
+   "section": "F. Accent minimal set (use each word in a sentence)",
+   "kind": "sentence",
+   "text": "The vase is on the table, and we have leisure time this afternoon.",
+   "transcript": "The vase is on the table, and we have leisure time this afternoon.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-G51",
+   "section": "G. Conversational / natural range (read naturally — NOT acted drama)",
+   "kind": "sentence",
+   "text": "Right, let's get started. I'll walk you through it step by step, and you can stop me any time.",
+   "transcript": "Right, let's get started. I'll walk you through it step by step, and you can stop me any time.",
+   "note": "Neutral",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-G52",
+   "section": "G. Conversational / natural range (read naturally — NOT acted drama)",
+   "kind": "sentence",
+   "text": "That's great news, honestly. I'm really pleased for you — you've worked hard for this.",
+   "transcript": "That's great news, honestly. I'm really pleased for you — you've worked hard for this.",
+   "note": "Warm",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-G53",
+   "section": "G. Conversational / natural range (read naturally — NOT acted drama)",
+   "kind": "sentence",
+   "text": "I understand, but the deadline is Friday, and I need the documents before then.",
+   "transcript": "I understand, but the deadline is Friday, and I need the documents before then.",
+   "note": "Firm",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-G54",
+   "section": "G. Conversational / natural range (read naturally — NOT acted drama)",
+   "kind": "sentence",
+   "text": "So — what did you think of the role? Was there anything that didn't sound right?",
+   "transcript": "So — what did you think of the role? Was there anything that didn't sound right?",
+   "note": "Questioning",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-H55",
+   "section": "H. Long-form passage (2+ minutes — read in ONE take, do not stop)",
+   "kind": "long",
+   "text": "Let me tell you how a normal day goes, because it's never quite what people expect. I usually get up around half six, make coffee, and check my messages before the house wakes up. There's always something waiting — a candidate asking about a shift, a manager asking for an update, a file that needs converting before nine. I deal with the quick ones first, then I sit down properly and work through the rest. Around ten, the calls start. Some are short, just confirming a time or a postcode. Some are longer, and those are the ones I enjoy most, because that's when you actually get to know someone — what they've done, what they're good at, what kind of work they really want. I take notes as I go, because I never trust myself to remember the details later. By lunchtime I've usually spoken to six or seven people, and there's a list on my desk of who needs what. The afternoon is for follow-ups: sending details by email, booking interviews, chasing the one document that's always missing. It's not glamorous work, but it matters, and when someone calls back a week later to say they got the job, that's the whole point. That's why I do it. And honestly, the best calls are the ones where the person on the other end relaxes halfway through — you can hear it in their voice, the moment they stop reading from a script and start talking like themselves. That's when you know you've got the right person for the role.",
+   "transcript": "Let me tell you how a normal day goes, because it's never quite what people expect. I usually get up around half six, make coffee, and check my messages before the house wakes up. There's always something waiting — a candidate asking about a shift, a manager asking for an update, a file that needs converting before nine. I deal with the quick ones first, then I sit down properly and work through the rest. Around ten, the calls start. Some are short, just confirming a time or a postcode. Some are longer, and those are the ones I enjoy most, because that's when you actually get to know someone — what they've done, what they're good at, what kind of work they really want. I take notes as I go, because I never trust myself to remember the details later. By lunchtime I've usually spoken to six or seven people, and there's a list on my desk of who needs what. The afternoon is for follow-ups: sending details by email, booking interviews, chasing the one document that's always missing. It's not glamorous work, but it matters, and when someone calls back a week later to say they got the job, that's the whole point. That's why I do it. And honestly, the best calls are the ones where the person on the other end relaxes halfway through — you can hear it in their voice, the moment they stop reading from a script and start talking like themselves. That's when you know you've got the right person for the role.",
+   "note": "",
+   "max_seconds": 300
+  },
+  {
+   "id": "en-gb-I56",
+   "section": "I. Long paragraphs (read slowly, natural pauses)",
+   "kind": "long",
+   "text": "Good morning, and welcome to today's session. We are going to talk about how to prepare for your interview, what to bring, how to answer the most common questions, and what happens after the interview is over. If you have any questions at any point, please stop me and ask. There is no such thing as a silly question when it comes to your career, and I would much rather you ask now than worry about it later tonight.",
+   "transcript": "Good morning, and welcome to today's session. We are going to talk about how to prepare for your interview, what to bring, how to answer the most common questions, and what happens after the interview is over. If you have any questions at any point, please stop me and ask. There is no such thing as a silly question when it comes to your career, and I would much rather you ask now than worry about it later tonight.",
+   "note": "",
+   "max_seconds": 300
+  },
+  {
+   "id": "en-gb-I57",
+   "section": "I. Long paragraphs (read slowly, natural pauses)",
+   "kind": "long",
+   "text": "Our website offers more than two hundred and fifty free tools for everyday work. You can merge PDF files, convert images, compress large files, and calculate your age, your salary, and your loan payments, all without creating an account. Everything runs in your browser, which means your files never leave your computer, and there is nothing to install. It is free today, and it will stay free.",
+   "transcript": "Our website offers more than two hundred and fifty free tools for everyday work. You can merge PDF files, convert images, compress large files, and calculate your age, your salary, and your loan payments, all without creating an account. Everything runs in your browser, which means your files never leave your computer, and there is nothing to install. It is free today, and it will stay free.",
+   "note": "",
+   "max_seconds": 300
+  },
+  {
+   "id": "en-gb-I58",
+   "section": "I. Long paragraphs (read slowly, natural pauses)",
+   "kind": "long",
+   "text": "The recruitment process has three steps. First, we have a short phone call to check your experience and your availability. Second, we invite you to an interview with the hiring manager, either in person or by video call. Third, if you are successful, we complete your checks and agree on a start date. The whole process usually takes about one week, and we will keep you updated at every stage.",
+   "transcript": "The recruitment process has three steps. First, we have a short phone call to check your experience and your availability. Second, we invite you to an interview with the hiring manager, either in person or by video call. Third, if you are successful, we complete your checks and agree on a start date. The whole process usually takes about one week, and we will keep you updated at every stage.",
+   "note": "",
+   "max_seconds": 300
+  },
+  {
+   "id": "en-gb-J59-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "The interview is on Thursday morning.",
+   "transcript": "The interview is on Thursday morning.",
+   "note": "Statements",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J59-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "Your application has been approved.",
+   "transcript": "Your application has been approved.",
+   "note": "Statements",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J60-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "Are you free on Thursday morning?",
+   "transcript": "Are you free on Thursday morning?",
+   "note": "Yes/no questions",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J60-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "Did you receive the email I sent yesterday?",
+   "transcript": "Did you receive the email I sent yesterday?",
+   "note": "Yes/no questions",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J61-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "What time does the interview start?",
+   "transcript": "What time does the interview start?",
+   "note": "Wh-questions",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J61-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "Where is the Manchester office?",
+   "transcript": "Where is the Manchester office?",
+   "note": "Wh-questions",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J62-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "We need your photo ID, your postcode, and your right to work documents.",
+   "transcript": "We need your photo ID, your postcode, and your right to work documents.",
+   "note": "Lists",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J62-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "You can merge PDFs, compress images, and calculate your age — all for free.",
+   "transcript": "You can merge PDFs, compress images, and calculate your age — all for free.",
+   "note": "Lists",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J63-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "The interview is on Thursday, not Friday.",
+   "transcript": "The interview is on Thursday, not Friday.",
+   "note": "Contrastive focus. Take 1: stress INTERVIEW.",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J63-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "The interview is on Thursday, not Friday.",
+   "transcript": "The interview is on Thursday, not Friday.",
+   "note": "Contrastive focus. Take 2: stress THURSDAY.",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J63-3",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "The interview is on Thursday, not Friday.",
+   "transcript": "The interview is on Thursday, not Friday.",
+   "note": "Contrastive focus. Take 3: stress FRIDAY.",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J64-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "The job is yours.",
+   "transcript": "The job is yours.",
+   "note": "Long vs short. Short",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J64-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "The job is yours, and the hiring manager would like you to start on Monday morning, if that works for you.",
+   "transcript": "The job is yours, and the hiring manager would like you to start on Monday morning, if that works for you.",
+   "note": "Long vs short. Long",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J65-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "Please bring a valid photo ID and your right to work documents.",
+   "transcript": "Please bring a valid photo ID and your right to work documents.",
+   "note": "Same sentence at three rates. Take 1: ~120 wpm (deliberate, slow).",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J65-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "Please bring a valid photo ID and your right to work documents.",
+   "transcript": "Please bring a valid photo ID and your right to work documents.",
+   "note": "Same sentence at three rates. Take 2: ~150 wpm (normal conversation).",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J65-3",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "Please bring a valid photo ID and your right to work documents.",
+   "transcript": "Please bring a valid photo ID and your right to work documents.",
+   "note": "Same sentence at three rates. Take 3: ~180 wpm (brisk, fast). Time each take and log the actual wpm in the manifest; do not guess it.",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J66-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "If you are interested, I can book you in for Thursday morning.",
+   "transcript": "If you are interested, I can book you in for Thursday morning.",
+   "note": "Breath-group variation. Take 1: one breath group, no pause.",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J66-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "If you are interested, I can book you in for Thursday morning.",
+   "transcript": "If you are interested, I can book you in for Thursday morning.",
+   "note": "Breath-group variation. Take 2: two breath groups — pause at the comma, breathe, then continue.",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J67-1",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "That's great news, honestly. I'm really pleased for you.",
+   "transcript": "That's great news, honestly. I'm really pleased for you.",
+   "note": "Emotion by scenario. Warm — you are reassuring a worried candidate",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J67-2",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "I understand, but the deadline is Friday, and I need the documents before then.",
+   "transcript": "I understand, but the deadline is Friday, and I need the documents before then.",
+   "note": "Emotion by scenario. Firm — you are holding a deadline with someone who is late",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-J67-3",
+   "section": "J. Systematic prosody (one page — record in the same session, after §G)",
+   "kind": "sentence",
+   "text": "You got the job — congratulations, I'm delighted for you.",
+   "transcript": "You got the job — congratulations, I'm delighted for you.",
+   "note": "Emotion by scenario. Excited — you are telling a candidate they got the job",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-K68",
+   "section": "K. Regional diagnostic set — US vs GB, extended (record after §J)",
+   "kind": "sentence",
+   "text": "I saw the cot, and then I caught the bus. Don called, and Dawn answered.",
+   "transcript": "I saw the cot, and then I caught the bus. Don called, and Dawn answered.",
+   "note": "low-back vowels: RP keeps cot/caught and Don/Dawn distinct",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-K69",
+   "section": "K. Regional diagnostic set — US vs GB, extended (record after §J)",
+   "kind": "sentence",
+   "text": "My father was not bothered by the lot behind the palm tree.",
+   "transcript": "My father was not bothered by the lot behind the palm tree.",
+   "note": "father–bother: RP keeps the father vowel (ah) different from bother",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-K70",
+   "section": "K. Regional diagnostic set — US vs GB, extended (record after §J)",
+   "kind": "sentence",
+   "text": "The new student found the tune on duty day.",
+   "transcript": "The new student found the tune on duty day.",
+   "note": "yod kept: nyoo, tyoon, DYOO-ty, STYOO-dent",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-K71",
+   "section": "K. Regional diagnostic set — US vs GB, extended (record after §J)",
+   "kind": "sentence",
+   "text": "The city sells butter, and the metal medal was on the table.",
+   "transcript": "The city sells butter, and the metal medal was on the table.",
+   "note": "t kept: CI-tee, BUH-tuh; metal and medal stay different",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-K72",
+   "section": "K. Regional diagnostic set — US vs GB, extended (record after §J)",
+   "kind": "sentence",
+   "text": "The bird in the nurse's office hurt its wing on the third day.",
+   "transcript": "The bird in the nurse's office hurt its wing on the third day.",
+   "note": "non-rhotic NURSE vowel: bird, nurse, hurt, third with no r",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-K73",
+   "section": "K. Regional diagnostic set — US vs GB, extended (record after §J)",
+   "kind": "sentence",
+   "text": "I thought the dog wanted coffee, but the law said no.",
+   "transcript": "I thought the dog wanted coffee, but the law said no.",
+   "note": "THOUGHT/LOT: dog and coffee with the short British o, law with a long 'aw' and no r",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L74",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "It was a pleasure to see the casual way she measured the beige garage door.",
+   "transcript": "It was a pleasure to see the casual way she measured the beige garage door.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L75",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "The boy enjoyed his choice of toys, and his voice was full of joy.",
+   "transcript": "The boy enjoyed his choice of toys, and his voice was full of joy.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L76",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "Should the cook put the wool cushion by the bookshelf, or would it look better in the hall?",
+   "transcript": "Should the cook put the wool cushion by the bookshelf, or would it look better in the hall?",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L77",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "She showed the shy chef a fresh sheet of shiny ship designs.",
+   "transcript": "She showed the shy chef a fresh sheet of shiny ship designs.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L78",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "Grace gave the big gray dog a good hug before going to the garden gate.",
+   "transcript": "Grace gave the big gray dog a good hug before going to the garden gate.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L79",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "Television decisions are usually made with precision, not by confusion.",
+   "transcript": "Television decisions are usually made with precision, not by confusion.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L80",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "Avoid the noisy oil pump, and point the boiler toward the moist soil.",
+   "transcript": "Avoid the noisy oil pump, and point the boiler toward the moist soil.",
+   "note": "",
+   "max_seconds": 45
+  },
+  {
+   "id": "en-gb-L81",
+   "section": "L. Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "Look, the foot of the wooden hook would pull loose if you pushed it.",
+   "transcript": "Look, the foot of the wooden hook would pull loose if you pushed it.",
+   "note": "",
+   "max_seconds": 45
+  }
+ ]
+}

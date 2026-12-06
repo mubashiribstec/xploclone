@@ -9,7 +9,10 @@ type Voice = {
   language: string;
   accent: string;
   engine: string;
-  status: "loaded" | "unavailable";
+  status: "loaded" | "unavailable" | "needs_consent";
+  variant?: string;
+  person?: string;
+  label?: string;
   description: string;
 };
 
@@ -26,24 +29,14 @@ const HISTORY_KEY = "xploclone-history-v1";
 const MAX_HISTORY = 50;
 const MAX_CHARS = 5000;
 
-const FALLBACK_VOICES: Voice[] = [
-  {
-    voice_id: "mubashir-en-gb",
-    language: "en-GB",
-    accent: "GB",
-    engine: "chatterbox",
-    status: "unavailable",
-    description: "Mubashir Ali, English, British accent.",
-  },
-  {
-    voice_id: "mubashir-en-us",
-    language: "en-US",
-    accent: "US",
-    engine: "chatterbox",
-    status: "unavailable",
-    description: "Mubashir Ali, English, US accent.",
-  },
-];
+// A voice id from the API: <name>-<en-us|en-gb|ur> (api/voices.py).
+const VOICE_ID_RE = /^[a-z][a-z0-9]{1,23}-(en-us|en-gb|ur)$/;
+
+function voiceTitle(v: Voice): string {
+  const label =
+    v.label ?? (v.language === "en-US" ? "English (US)" : v.language === "en-GB" ? "English (British)" : "Urdu (experimental)");
+  return v.person ? `${v.person} — ${label}` : label;
+}
 
 const SAMPLES: { id: string; label: string; text: string }[] = [
   {
@@ -148,7 +141,7 @@ function GenerateInner() {
       if (!res.ok) throw new Error(`API returned ${res.status}`);
       const d = await res.json();
       const list = (d.voices ?? []) as Voice[];
-      setVoices(list.length > 0 ? list : FALLBACK_VOICES);
+      setVoices(list);
       setVoicesState("ok");
       if (!voiceChosenRef.current) {
         const ready = list.find((v) => v.status === "loaded");
@@ -159,7 +152,7 @@ function GenerateInner() {
         );
       }
     } catch {
-      setVoices(FALLBACK_VOICES);
+      setVoices([]);
       setVoicesState("error");
       setError("Could not reach the API. Voice status is unknown — check the Health page, then retry.");
     }
@@ -175,10 +168,10 @@ function GenerateInner() {
     }
   }, [loadVoices]);
 
-  // Voices page links here with ?voice=mubashir-en-us to pre-select a voice.
+  // Voices page links here with ?voice=<voice id> to pre-select a voice.
   useEffect(() => {
     const v = searchParams.get("voice");
-    if (v === "mubashir-en-us" || v === "mubashir-en-gb" || v === "mubashir-ur") {
+    if (v && VOICE_ID_RE.test(v)) {
       voiceChosenRef.current = true;
       setVoiceId(v);
     }
@@ -218,7 +211,7 @@ function GenerateInner() {
 
   function loadHistoryEntry(h: HistoryEntry) {
     setText(h.text.slice(0, MAX_CHARS));
-    if (h.voice_id === "mubashir-en-us" || h.voice_id === "mubashir-en-gb" || h.voice_id === "mubashir-ur") {
+    if (voices.some((v) => v.voice_id === h.voice_id)) {
       voiceChosenRef.current = true;
       setVoiceId(h.voice_id);
     }
@@ -337,11 +330,11 @@ function GenerateInner() {
   }
 
   const selected = voices.find((v) => v.voice_id === voiceId);
-  const urdu = voices.find((v) => v.voice_id === "mubashir-ur");
+  const urdu = voices.find((v) => v.language === "ur");
   // The API reports engine "omnivoice" for Urdu only when the Urdu engine
   // container is installed (install.sh --urdu).
   const urduInstalled = urdu?.engine === "omnivoice";
-  const urduSelected = voiceId === "mubashir-ur";
+  const urduSelected = selected?.language === "ur";
   const voiceUnavailable = selected?.status !== "loaded";
   const canGenerate = !busy && text.trim().length > 0 && !voiceUnavailable;
 
@@ -351,7 +344,7 @@ function GenerateInner() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Generate audio</h1>
           <p className="mt-1 text-sm text-zinc-600">
-            Mubashir Ali&apos;s voice only. English (US / British), and Urdu (experimental,
+            Your own voices only. English (US / British), and Urdu (experimental,
             slow on a CPU) when the Urdu engine is installed.
           </p>
         </div>
@@ -617,7 +610,7 @@ function GenerateInner() {
             </p>
             <div className="mt-4 space-y-2" role="group" aria-label="Choose a voice">
               {voices
-                .filter((v) => v.voice_id !== "mubashir-ur" || urduInstalled)
+                .filter((v) => v.language !== "ur" || urduInstalled)
                 .map((v) => {
                   const active = voiceId === v.voice_id;
                   const loaded = v.status === "loaded";
@@ -639,23 +632,27 @@ function GenerateInner() {
                       } disabled:cursor-not-allowed disabled:opacity-50`}
                     >
                       <span>
-                        <span className="block font-medium">
-                          {v.language === "en-US"
-                            ? "English (US)"
-                            : v.language === "en-GB"
-                              ? "English (British)"
-                              : "Urdu (experimental)"}
-                        </span>
+                        <span className="block font-medium">{voiceTitle(v)}</span>
                         <span className={`block text-xs ${active ? "text-zinc-300" : "text-zinc-500"}`}>
                           {v.voice_id}
                         </span>
                       </span>
-                      <Badge tone={loaded ? "green" : "amber"}>{loaded ? "Ready" : "Unavailable"}</Badge>
+                      <Badge tone={loaded ? "green" : "amber"}>
+                        {loaded ? "Ready" : v.status === "needs_consent" ? "Needs consent" : "Unavailable"}
+                      </Badge>
                     </button>
                   );
                 })}
               {voices.length === 0 && (
-                <p className="text-sm text-zinc-500">Loading voices…</p>
+                <p className="text-sm text-zinc-500">
+                  {voicesState === "loading" ? (
+                    "Loading voices…"
+                  ) : (
+                    <>
+                      No voices yet — add your own on the <a className="underline" href="/voices">Voices page</a>.
+                    </>
+                  )}
+                </p>
               )}
               {urdu && !urduInstalled && (
                 <div className="flex w-full items-center justify-between gap-2 rounded-xl border border-zinc-200 bg-zinc-100 p-3 text-sm text-zinc-500">

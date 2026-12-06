@@ -2,6 +2,55 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Record page, member voices, Urdu on small VMs (2026-12-03..06, Claude Code)
+
+Owner requests: (1) Urdu took 25+ minutes on his VM; (2) "train the model by
+talking directly, with wording that covers every sound"; (3) "add multiple
+voices — my friends want to test with their own voices".
+
+**Urdu speed.** VM facts from the owner: 2 vCPUs, no AVX2, 7.8 GB RAM, swap
+3.8/4.1 GB used, Urdu container 5.5 GB. Reproduced with the Urdu image
+limited to 2 CPUs and AVX2 off (`docs/URDU-ENGINE.md` table): 304 s / 358 s
+per sentence at 16 steps. AVX2 on: 3.6–3.8x faster; 8 steps: ~2x faster,
+similarity 0.78 -> 0.74, Whisper still exact; shorter clip saves RAM but
+costs likeness. Installer now sets 8 steps on <=2 cores or no AVX2; docs give
+the EVC fix and 12 GB+ RAM. (`81c4b9e`)
+
+**Prompts covering every sound.** Built from `docs/recording-scripts/` by
+`scripts/record/build_prompts.py` -> `api/prompts/*.json` (CI checks they are
+fresh). CMUdict check (dev-time only; the `cmudict` package is GPL and is not
+a dependency): all 39 English sounds were present but "oy"/"zh" only 4x each;
+8 new sentences raise every sound to >= 14x. Urdu: no دھ/ڈھ aspirates and no
+ژ before; 8 new sentences (no vowel marks; native check advised).
+
+**Multiple voices + logins.** Voice registry (built-in owner voices + voices
+people add), member logins (scrypt, owner-managed), ownership enforced in the
+API for every voice, clip, take, library and TTS call — the owner and API-key
+integrations cannot use a member's voice; members cannot use the owner's.
+Consent: a new voice is unusable until its spoken consent take is saved.
+(`f7d4f91`, `11166c3`)
+
+**Record page.** Lossless WAV capture in the browser (AudioWorklet; echo
+cancellation / noise suppression / auto-gain OFF), per-take quality warnings,
+"Use my takes as the voice" (joins the cleanest takes into the reference),
+training-set export (WAVs + LJSpeech metadata.csv). HTTPS front (Caddy, local
+CA, port 3443) because browsers refuse the microphone over plain http on a
+LAN address.
+
+**E2E (sandbox, real Nano, HTTPS, Chromium fake mic):** admin creates a
+login; member signs in (`isSecureContext` true), adds a voice, records
+consent + 4 sentences; 3 takes (15.9 s, quality 77) become the reference;
+member generates speech in 17 s; admin and API key get 403 `not_your_voice`;
+member gets 403 on the owner's voice and on `/api/users`; export zip 1.9 MB.
+Bugs it found, fixed (`8115f63`): the web proxy's rate limit shared one
+bucket across routes with different limits ("Use my takes" refused after
+10 other calls); prompt ids with capitals failed the take-path check; nine
+sustained vowels came before any sentence.
+
+Not verified: a real microphone and person, a real phone/PC on the LAN
+trusting the local CA, Urdu takes through the Record page on the real Urdu
+engine, the Windows installer's HTTPS on Windows.
+
 ## Audit fix-and-improve round (2026-12-03, Claude Code, branch `claude/new-session-3q4bjv`, NOT merged)
 
 Input: `CLAUDE-XPLOCLONE-FIX-AND-IMPROVE-PROMPT-2026-12-03.md` + voice-cloning

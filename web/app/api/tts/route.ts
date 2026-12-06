@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { postToApi } from "@/lib/api-request";
-import { allowSession, requireWebSession } from "@/lib/web-rate-limit";
+import { allowSession, identityHeaders, requireWebSession } from "@/lib/web-rate-limit";
 
 // Server-side proxy: the browser never talks to the GPU server and the
 // API key never ships to the browser. Both values come from the server
@@ -40,7 +40,11 @@ export async function POST(req: Request) {
   try {
     res = await postToApi(
       `${API_URL}/v1/tts`,
-      { "Content-Type": "application/json", Authorization: `Bearer ${API_KEY}` },
+      {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${API_KEY}`,
+        ...identityHeaders(session.user),
+      },
       JSON.stringify(forward),
       undefined,
       req.signal,

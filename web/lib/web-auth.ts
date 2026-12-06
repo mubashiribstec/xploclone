@@ -1,12 +1,19 @@
 import { createHash, timingSafeEqual } from "crypto";
 
-export { SESSION_COOKIE, createSession, destroySession, verifySession } from "./session-store";
+export {
+  SESSION_COOKIE,
+  createSession,
+  destroySession,
+  getSession,
+  verifySession,
+  type SessionUser,
+} from "./session-store";
 
-// Single-owner web login (M1 fix). The web UI is an admin UI, not a
-// public service: every page under (admin) and every /api/* proxy route
-// requires a valid session cookie. There is no signup and no per-user
-// account — one owner password, set via XPLOCLONE_WEB_PASSWORD_HASH
-// (SHA-256 hex of the password). Each login gets its own random,
+// Web login (M1 fix). Every page and every /api/* proxy route requires a
+// valid session cookie. There is no signup. The owner ("admin") logs in
+// with the password set via XPLOCLONE_WEB_PASSWORD_HASH (SHA-256 hex);
+// since 2026-12-03 the people testing with him have member logins that
+// the admin creates on the Users page, checked by the API (scrypt). Each login gets its own random,
 // server-side session (lib/session-store.ts, audit P1-4). If either
 // variable is empty, logins are refused — there is no default password
 // and no bypass.

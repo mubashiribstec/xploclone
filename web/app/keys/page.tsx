@@ -1,10 +1,15 @@
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { Badge, CopyButton } from "@/components/ui";
+import { SESSION_COOKIE, getSession } from "@/lib/web-auth";
 
 // API keys page: keys are env-managed in v1 — there is no
 // create/revoke UI. This page shows only whether each credential is
 // configured (never its value) and how to rotate it. Copy buttons
 // copy the endpoint URL and a curl example (no secret in either).
-export default function KeysPage() {
+export default async function KeysPage() {
+  // Owner only: team members never see server configuration.
+  if (getSession((await cookies()).get(SESSION_COOKIE)?.value)?.role !== "admin") redirect("/");
   const apiKeySet = Boolean(process.env.XPLOCLONE_API_KEY);
   const webPasswordSet = Boolean(process.env.XPLOCLONE_WEB_PASSWORD_HASH);
   const sessionSecretSet = Boolean(process.env.XPLOCLONE_WEB_SESSION_SECRET);

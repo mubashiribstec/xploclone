@@ -1,10 +1,15 @@
 # XploClone
 
-Single-owner, self-hosted voice-cloning TTS — **Mubashir Ali's voice only**,
-in three variants at most: English (US accent), English (British accent),
-and Urdu. It exists to remove the per-minute ElevenLabs bill from his own
-products (Xplogent, xplosole) and to give him a voice no vendor can change,
-reprice, or take away.
+Self-hosted voice-cloning TTS built for Mubashir Ali's own voice — English
+(US accent), English (British accent) and Urdu — to remove the per-minute
+ElevenLabs bill from his products (Xplogent, xplosole) and give him a voice
+no vendor can change, reprice, or take away.
+
+Since 2026-12-03 the people working with him can test it with **their own
+voices**: the owner creates their logins; each person adds their own voices,
+records a spoken consent statement, then reads prompts that cover every sound
+of the language on the **Record page**. A voice is used only by its own
+person — nobody else, the owner included, can generate with it.
 
 Implements **PLAN-v2** (`PLAN-v2.md`, which supersedes `PLAN-v1.md` after
 `AUDIT-v1.md`). Phase 0 + Phase 1 (English MVP) are in this branch.
@@ -17,8 +22,10 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
   Chatterbox Turbo 350M (MIT) for English, lazy-loaded so the API starts
   and tests without a GPU. Every output carries a PerTh watermark, labelled
   per engine in `X-Watermark` (see "Watermark" below).
-- Next.js 16.4.3 web UI (`web/`) — single-owner admin UI behind a login
-  (see below): Generate, Voices, API keys, and Health pages. The browser
+- Next.js 16.4.6 web UI (`web/`) behind a login (owner + member logins,
+  see below): Generate, Voices, Record, Library, Users (owner), API keys
+  (owner) and Health pages. HTTPS on the LAN (`https://<ip>:3443`, Caddy
+  with its own local CA) so the Record page can use the microphone. The browser
   never talks to the GPU server; the API key never ships to the browser
   (server-side proxy route, per-session rate limit).
 - Recording scripts (`docs/recording-scripts/`), consent template
@@ -76,6 +83,7 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 | `install.ps1` (Windows) | Parsed and run with `-DryRun` in PowerShell 7 on Linux with a stub `docker`. **NOT run on Windows** |
 | Live call | WebSocket `/v1/tts/stream` run in the sandbox with real Nano. **No real phone line, no Xplogent, no GPU latency** |
 | Watermark | Measured for Nano and Urdu (see Safety rules). Turbo **unverified** |
+| Record page + member voices (2026-12-03) | End to end in the sandbox: Chromium with a **fake microphone** (synthetic voice) over the HTTPS front on 127.0.0.1, real Nano. **Not yet with a real microphone, a real person, or a phone/PC on a real LAN** |
 | Voice quality | The blind test (Gate 1) has **NOT been run** — needs the owner's recordings and listeners (`docs/BENCHMARK-500M-BLIND-TEST.md`) |
 
 ## Quick start — one click
@@ -145,11 +153,14 @@ curl localhost:8000/health
 
 ## Web UI login
 
-The web UI is a single-owner admin UI. It requires a login: set
-`XPLOCLONE_WEB_PASSWORD_HASH` (SHA-256 of the owner password) and
-`XPLOCLONE_WEB_SESSION_SECRET` (random secret) in `.env`, then open
-`http://localhost:3000/login`. There is no signup and no default
-password — with those variables empty, logins are refused. The proxy
+The web UI requires a login. The owner leaves the username empty (or types
+`admin`) and uses the password from `XPLOCLONE_WEB_PASSWORD_HASH` (SHA-256,
+set by the installer). Team members get a username and password from the
+owner on the **Users** page (stored as salted scrypt hashes in the private
+reference folder, `api/users.py`). There is no signup and no default
+password. From another PC use `https://<server-ip>:3443/login` (the
+installer prints it); the browser warns once because the certificate comes
+from the server's own CA — `docs/INSTALL.md` "HTTPS on your network". The proxy
 routes are also rate-limited per web session (60 req/min).
 
 ## Production (GPU)
@@ -214,10 +225,14 @@ PLAN-v1.md  PLAN-v2.md  AUDIT-v1.md   (plan history — v2 is authoritative)
 
 ## Safety rules (non-negotiable)
 
-- Only Mubashir's voice, no other voices. Recordings are uploaded only for
-  the three fixed voice ids (`PUT /v1/voices/{voice_id}/reference`, API
-  key required; the web Voices page uses it) — there is no way to add a
-  new voice or clone anyone else through the API.
+- **Only a person's own voice, used only by that person.** Every voice has
+  one owner login; only that login can record, upload, generate with or
+  export it — the owner and API-key integrations included (`api/access.py`,
+  tested in `tests/test_multi_voice.py`). A new voice cannot be used until
+  its person records the spoken consent statement (Record page, prompt 1),
+  which is kept as the record of consent. Deleting a login deletes its
+  voices, recordings and generated audio. Other people's recordings (the
+  AUD-20261023 files) stay refused.
 - Recordings / embeddings are sensitive personal data: encrypted at rest,
   never in this (public) repo, never in logs. New generations ARE stored
   in the server-side Library (Docker volume, 1 GB cap, oldest first);

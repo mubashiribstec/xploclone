@@ -42,8 +42,11 @@ text at `/metrics`, latency p50/p95 with linear interpolation,
 cache hit/miss counters. Counters reset on restart.
 
 **Web UI (`web/`, Next.js 16.4.3, Node 26.12.1, Tailwind v4).**
-Single-owner admin UI behind a login (`web/lib/web-auth.ts`:
-SHA-256 password hash; a random per-login session token kept in a
+Behind a login: the owner (`web/lib/web-auth.ts`, SHA-256 password hash)
+and member logins checked by the API (`api/users.py`, scrypt) — 2026-12-03.
+Every proxied call carries the logged-in person (`X-XploClone-User/Role`)
+and the API enforces voice ownership (`api/access.py`). Previously:
+single-owner admin UI (SHA-256 password hash; a random per-login session token kept in a
 server-side store, `web/lib/session-store.ts`, httpOnly cookie, 12 h,
 deleted on logout — audit P1-4;
 `web/proxy.ts` gates every page/route except `/login` and

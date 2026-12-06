@@ -5,15 +5,17 @@ import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 
 const LINKS = [
-  { href: "/", label: "Generate" },
-  { href: "/voices", label: "Voices" },
-  { href: "/library", label: "Library" },
-  { href: "/keys", label: "API keys" },
-  { href: "/health", label: "Health" },
+  { href: "/", label: "Generate", admin: false },
+  { href: "/voices", label: "Voices", admin: false },
+  { href: "/record", label: "Record", admin: false },
+  { href: "/library", label: "Library", admin: false },
+  { href: "/users", label: "Users", admin: true },
+  { href: "/keys", label: "API keys", admin: true },
+  { href: "/health", label: "Health", admin: false },
 ];
 
 /** Sticky admin nav with an active-page highlight and a working sign-out. */
-export default function SiteNav() {
+export default function SiteNav({ username, role }: { username: string; role: "admin" | "member" }) {
   const pathname = usePathname();
   const router = useRouter();
   const [signingOut, setSigningOut] = useState(false);
@@ -53,7 +55,7 @@ export default function SiteNav() {
           </span>
         </Link>
         <nav aria-label="Admin" className="flex flex-wrap items-center gap-1">
-          {LINKS.map((l) => {
+          {LINKS.filter((l) => !l.admin || role === "admin").map((l) => {
             const active = pathname === l.href;
             return (
               <Link
@@ -72,6 +74,9 @@ export default function SiteNav() {
           })}
         </nav>
         <div className="ml-auto flex items-center gap-2">
+          <span className="text-xs text-zinc-400" title={role === "admin" ? "Owner" : "Team member"}>
+            {username}
+          </span>
           {signOutError && (
             <span role="alert" className="text-xs text-red-300">
               {signOutError}

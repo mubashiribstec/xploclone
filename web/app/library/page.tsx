@@ -22,11 +22,8 @@ type Item = {
 type ListResponse = { items: Item[]; total: number; bytes_used: number; max_bytes: number; enabled: boolean };
 type Summary = { by_voice_and_preset: Record<string, Record<string, { liked: number; disliked: number; total: number }>> };
 
-const VOICE_LABEL: Record<string, string> = {
-  "mubashir-en-us": "English (US)",
-  "mubashir-en-gb": "English (British)",
-  "mubashir-ur": "Urdu",
-};
+// Labels for the logged-in person's voices (the library only holds those).
+type VoiceInfo = { voice_id: string; person?: string; label?: string };
 const PAGE = 20;
 
 function mb(bytes: number): string {
@@ -35,6 +32,18 @@ function mb(bytes: number): string {
 
 export default function LibraryPage() {
   const [voice, setVoice] = useState("");
+  const [VOICE_LABEL, setVoiceLabels] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    fetch("/api/voices")
+      .then((r) => (r.ok ? r.json() : { voices: [] }))
+      .then((d: { voices?: VoiceInfo[] }) => {
+        const map: Record<string, string> = {};
+        for (const v of d.voices ?? []) map[v.voice_id] = v.person ? `${v.person} — ${v.label}` : (v.label ?? v.voice_id);
+        setVoiceLabels(map);
+      })
+      .catch(() => setVoiceLabels({}));
+  }, []);
   const [data, setData] = useState<ListResponse | null>(null);
   const [items, setItems] = useState<Item[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);

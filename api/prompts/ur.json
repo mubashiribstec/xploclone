@@ -1,0 +1,807 @@
+{
+ "variant": "ur",
+ "source": "docs/recording-scripts/ur.md",
+ "generated_by": "scripts/record/build_prompts.py",
+ "prompts": [
+  {
+   "id": "ur-0-a-modal",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "آ",
+   "transcript": "آ",
+   "note": "Hold آ (ā, as in آب) 3–5 s, steady pitch — modal: your normal speaking voice.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-a-breathy",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "آ",
+   "transcript": "آ",
+   "note": "Hold آ (ā, as in آب) 3–5 s, steady pitch — breathy: deliberately breathy: audible air, soft — not a whisper.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-a-creaky",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "آ",
+   "transcript": "آ",
+   "note": "Hold آ (ā, as in آب) 3–5 s, steady pitch — creaky: vocal fry: very low and crackly; stop if it hurts.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-i-modal",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "اِی",
+   "transcript": "ای",
+   "note": "Hold اِی (ī, as in see) 3–5 s, steady pitch — modal: your normal speaking voice.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-i-breathy",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "اِی",
+   "transcript": "ای",
+   "note": "Hold اِی (ī, as in see) 3–5 s, steady pitch — breathy: deliberately breathy: audible air, soft — not a whisper.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-i-creaky",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "اِی",
+   "transcript": "ای",
+   "note": "Hold اِی (ī, as in see) 3–5 s, steady pitch — creaky: vocal fry: very low and crackly; stop if it hurts.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-u-modal",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "اُو",
+   "transcript": "او",
+   "note": "Hold اُو (ū, as in food) 3–5 s, steady pitch — modal: your normal speaking voice.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-u-breathy",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "اُو",
+   "transcript": "او",
+   "note": "Hold اُو (ū, as in food) 3–5 s, steady pitch — breathy: deliberately breathy: audible air, soft — not a whisper.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-0-u-creaky",
+   "section": "0. صوتی معیار کی بنیاد / Voice-quality baseline (sustained vowels — record FIRST, before §A)",
+   "kind": "vowel",
+   "text": "اُو",
+   "transcript": "او",
+   "note": "Hold اُو (ū, as in food) 3–5 s, steady pitch — creaky: vocal fry: very low and crackly; stop if it hurts.",
+   "max_seconds": 15,
+   "roman": ""
+  },
+  {
+   "id": "ur-A01",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "السلام علیکم، آپ سے بات کر کے خوشی ہوئی۔",
+   "transcript": "السلام علیکم، آپ سے بات کر کے خوشی ہوئی۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Assalam o alaikum, aap se baat kar ke khushi hui."
+  },
+  {
+   "id": "ur-A02",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "آپ کی درخواست موصول ہو گئی ہے اور اس کا جائزہ لیا جا رہا ہے۔",
+   "transcript": "آپ کی درخواست موصول ہو گئی ہے اور اس کا جائزہ لیا جا رہا ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Aap ki darkhwast moosool ho gayi hai aur is ka jaiza liya ja raha hai."
+  },
+  {
+   "id": "ur-A03",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "انٹرویو تقریباً تیس منٹ تک جاری رہے گا۔",
+   "transcript": "انٹرویو تقریبا تیس منٹ تک جاری رہے گا۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Interview taqreeban tees minute tak jaari rahe ga."
+  },
+  {
+   "id": "ur-A04",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "براہ کرم اپنا شناختی کارڈ اور ضروری دستاویزات ساتھ لائیں۔",
+   "transcript": "براہ کرم اپنا شناختی کارڈ اور ضروری دستاویزات ساتھ لائیں۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Barah e karam apna shanakhti card aur zaroori dastawezaat saath laayen."
+  },
+  {
+   "id": "ur-A05",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "ہمارا دفتر صبح نو بجے کھلتا ہے اور شام پانچ بجے بند ہوتا ہے۔",
+   "transcript": "ہمارا دفتر صبح نو بجے کھلتا ہے اور شام پانچ بجے بند ہوتا ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Hamara daftar subah nau bajay khulta hai aur shaam paanch bajay band hota hai."
+  },
+  {
+   "id": "ur-A06",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "تربیت پیر سے شروع ہوگی اور دو ہفتے تک جاری رہے گی۔",
+   "transcript": "تربیت پیر سے شروع ہوگی اور دو ہفتے تک جاری رہے گی۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Tarbiyat peer se shuru hogi aur do haftay tak jaari rahe gi."
+  },
+  {
+   "id": "ur-A07",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "یہ کیلکولیٹر بالکل مفت ہے اور آپ کے براؤزر میں کام کرتا ہے۔",
+   "transcript": "یہ کیلکولیٹر بالکل مفت ہے اور آپ کے براؤزر میں کام کرتا ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Yeh calculator bilkul muft hai aur aap ke browser mein kaam karta hai."
+  },
+  {
+   "id": "ur-A08",
+   "section": "A. عام جملے (Everyday statements)",
+   "kind": "sentence",
+   "text": "آپ فائل ڈاؤن لوڈ کر سکتے ہیں، اس میں ترمیم کر سکتے ہیں اور سیکنڈوں میں شیئر کر سکتے ہیں۔",
+   "transcript": "آپ فائل ڈاؤن لوڈ کر سکتے ہیں، اس میں ترمیم کر سکتے ہیں اور سیکنڈوں میں شیئر کر سکتے ہیں۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Aap file download kar saktay hain, is mein tarmeem kar saktay hain aur secondon mein share kar saktay hain."
+  },
+  {
+   "id": "ur-B09",
+   "section": "B. سوالات (Questions)",
+   "kind": "sentence",
+   "text": "کیا منگل کو صبح دس بجے انٹرویو کے لیے وقت مناسب ہے؟",
+   "transcript": "کیا منگل کو صبح دس بجے انٹرویو کے لیے وقت مناسب ہے؟",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Kya mangal ko subah das bajay interview ke liye waqt munasib hai?"
+  },
+  {
+   "id": "ur-B10",
+   "section": "B. سوالات (Questions)",
+   "kind": "sentence",
+   "text": "کیا آپ اگلے پیر سے کام شروع کر سکتے ہیں؟",
+   "transcript": "کیا آپ اگلے پیر سے کام شروع کر سکتے ہیں؟",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Kya aap aglay peer se kaam shuru kar saktay hain?"
+  },
+  {
+   "id": "ur-B11",
+   "section": "B. سوالات (Questions)",
+   "kind": "sentence",
+   "text": "آپ سے رابطہ کرنے کے لیے بہترین نمبر کون سا ہے؟",
+   "transcript": "آپ سے رابطہ کرنے کے لیے بہترین نمبر کون سا ہے؟",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Aap se raabta karnay ke liye behtareen number kaun sa hai?"
+  },
+  {
+   "id": "ur-B12",
+   "section": "B. سوالات (Questions)",
+   "kind": "sentence",
+   "text": "کیا آپ کو اس کام کا تجربہ ہے؟",
+   "transcript": "کیا آپ کو اس کام کا تجربہ ہے؟",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Kya aap ko is kaam ka tajurba hai?"
+  },
+  {
+   "id": "ur-B13",
+   "section": "B. سوالات (Questions)",
+   "kind": "sentence",
+   "text": "کیا آپ ہفتے کے آخر میں کام کر سکتے ہیں؟",
+   "transcript": "کیا آپ ہفتے کے آخر میں کام کر سکتے ہیں؟",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Kya aap haftay ke aakhir mein kaam kar saktay hain?"
+  },
+  {
+   "id": "ur-C14",
+   "section": "C. اعداد، رقم، تاریخیں (Numbers, money, dates)",
+   "kind": "sentence",
+   "text": "ایک، دو، تین، چار، پانچ، چھ، سات، آٹھ، نو، دس۔",
+   "transcript": "ایک، دو، تین، چار، پانچ، چھ، سات، آٹھ، نو، دس۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Aik, do, teen, chaar, paanch, chhay, saat, aath, nau, das."
+  },
+  {
+   "id": "ur-C15",
+   "section": "C. اعداد، رقم، تاریخیں (Numbers, money, dates)",
+   "kind": "sentence",
+   "text": "گیارہ، بارہ، بیس، تیس، چالیس، پچاس، ساٹھ، ستر، اسی، نوے، سو۔",
+   "transcript": "گیارہ، بارہ، بیس، تیس، چالیس، پچاس، ساٹھ، ستر، اسی، نوے، سو۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Gyarah, barah, bees, tees, chalees, pachaas, saath, sattar, assi, nawway, sau."
+  },
+  {
+   "id": "ur-C16",
+   "section": "C. اعداد، رقم، تاریخیں (Numbers, money, dates)",
+   "kind": "sentence",
+   "text": "تنخواہ پچاس ہزار روپے ماہانہ ہے۔",
+   "transcript": "تنخواہ پچاس ہزار روپے ماہانہ ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Tankhwah pachaas hazaar rupay mahana hai."
+  },
+  {
+   "id": "ur-C17",
+   "section": "C. اعداد، رقم، تاریخیں (Numbers, money, dates)",
+   "kind": "sentence",
+   "text": "اس کی قیمت پانچ ہزار روپے ہے۔",
+   "transcript": "اس کی قیمت پانچ ہزار روپے ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Is ki qeemat paanch hazaar rupay hai."
+  },
+  {
+   "id": "ur-C18",
+   "section": "C. اعداد، رقم، تاریخیں (Numbers, money, dates)",
+   "kind": "sentence",
+   "text": "میٹنگ تئیس اکتوبر، دو ہزار چھبیس کو ہے۔",
+   "transcript": "میٹنگ تئیس اکتوبر، دو ہزار چھبیس کو ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Meeting tayees October, do hazaar chhabbees ko hai."
+  },
+  {
+   "id": "ur-C19",
+   "section": "C. اعداد، رقم، تاریخیں (Numbers, money, dates)",
+   "kind": "sentence",
+   "text": "براہ کرم صفر تین سو بارہ، نو آٹھ سات چھ پانچ چار تین پر کال کریں۔",
+   "transcript": "براہ کرم صفر تین سو بارہ، نو آٹھ سات چھ پانچ چار تین پر کال کریں۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Barah e karam 0312-9876543 par call karen."
+  },
+  {
+   "id": "ur-C20",
+   "section": "C. اعداد، رقم، تاریخیں (Numbers, money, dates)",
+   "kind": "sentence",
+   "text": "چھوٹ بیس فیصد ہے۔",
+   "transcript": "چھوٹ بیس فیصد ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Chhoot bees feesad hai."
+  },
+  {
+   "id": "ur-D21",
+   "section": "D. ملازمت سے متعلق جملے (Job phrases)",
+   "kind": "sentence",
+   "text": "آپ کی CV موصول ہو گئی ہے، شکریہ۔",
+   "transcript": "آپ کی CV موصول ہو گئی ہے، شکریہ۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Aap ki CV moosool ho gayi hai, shukriya."
+  },
+  {
+   "id": "ur-D22",
+   "section": "D. ملازمت سے متعلق جملے (Job phrases)",
+   "kind": "sentence",
+   "text": "یہ job لاہور میں ہے اور تنخواہ ہفتہ وار ادا کی جاتی ہے۔",
+   "transcript": "یہ job لاہور میں ہے اور تنخواہ ہفتہ وار ادا کی جاتی ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Yeh job Lahore mein hai aur tankhwah hafta waar ada ki jati hai."
+  },
+  {
+   "id": "ur-D23",
+   "section": "D. ملازمت سے متعلق جملے (Job phrases)",
+   "kind": "sentence",
+   "text": "انٹرویو کے بعد ہم آپ کو email کے ذریعے آگاہ کریں گے۔",
+   "transcript": "انٹرویو کے بعد ہم آپ کو email کے ذریعے آگاہ کریں گے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Interview ke baad hum aap ko email ke zariye aagah karen ge."
+  },
+  {
+   "id": "ur-D24",
+   "section": "D. ملازمت سے متعلق جملے (Job phrases)",
+   "kind": "sentence",
+   "text": "اگر آپ دلچسپی رکھتے ہیں تو میں آپ کا انٹرویو جمعرات کی صبح طے کر سکتا ہوں۔",
+   "transcript": "اگر آپ دلچسپی رکھتے ہیں تو میں آپ کا انٹرویو جمعرات کی صبح طے کر سکتا ہوں۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Agar aap dilchaspi rakhtay hain to mein aap ka interview jumeraat ki subah tay kar sakta hoon."
+  },
+  {
+   "id": "ur-E27",
+   "section": "E. قدرتی لہجہ / Conversational range (natural, not acted drama)",
+   "kind": "sentence",
+   "text": "ٹھیک ہے، شروع کرتے ہیں۔ میں آپ کو مرحلہ وار بتاتا ہوں، اور آپ کسی بھی وقت مجھے روک سکتے ہیں۔",
+   "transcript": "ٹھیک ہے، شروع کرتے ہیں۔ میں آپ کو مرحلہ وار بتاتا ہوں، اور آپ کسی بھی وقت مجھے روک سکتے ہیں۔",
+   "note": "Neutral",
+   "max_seconds": 45,
+   "roman": "Theek hai, shuru kartay hain. Mein aap ko marhala waar batata hoon, aur aap kisi bhi waqt mujhe rok saktay hain."
+  },
+  {
+   "id": "ur-E28",
+   "section": "E. قدرتی لہجہ / Conversational range (natural, not acted drama)",
+   "kind": "sentence",
+   "text": "یہ بہت اچھی خبر ہے، واقعی۔ مجھے آپ کے لیے بہت خوشی ہوئی — آپ نے اس کے لیے بہت محنت کی ہے۔",
+   "transcript": "یہ بہت اچھی خبر ہے، واقعی۔ مجھے آپ کے لیے بہت خوشی ہوئی — آپ نے اس کے لیے بہت محنت کی ہے۔",
+   "note": "Warm",
+   "max_seconds": 45,
+   "roman": "Yeh bohat achhi khabar hai, waqai. Mujhe aap ke liye bohat khushi hui — aap ne is ke liye bohat mehnat ki hai."
+  },
+  {
+   "id": "ur-E29",
+   "section": "E. قدرتی لہجہ / Conversational range (natural, not acted drama)",
+   "kind": "sentence",
+   "text": "میں سمجھتا ہوں، لیکن آخری تاریخ جمعہ ہے، اور مجھے اس سے پہلے دستاویزات چاہییں۔",
+   "transcript": "میں سمجھتا ہوں، لیکن آخری تاریخ جمعہ ہے، اور مجھے اس سے پہلے دستاویزات چاہییں۔",
+   "note": "Firm",
+   "max_seconds": 45,
+   "roman": "Mein samajhta hoon, lekin aakhri tareekh jumma hai, aur mujhe is se pehlay dastawezaat chahiye."
+  },
+  {
+   "id": "ur-E30",
+   "section": "E. قدرتی لہجہ / Conversational range (natural, not acted drama)",
+   "kind": "sentence",
+   "text": "تو — آپ کو یہ کام کیسا لگا؟ کیا کوئی ایسی بات تھی جو ٹھیک نہ لگی ہو؟",
+   "transcript": "تو — آپ کو یہ کام کیسا لگا؟ کیا کوئی ایسی بات تھی جو ٹھیک نہ لگی ہو؟",
+   "note": "Questioning",
+   "max_seconds": 45,
+   "roman": "To — aap ko yeh kaam kaisa laga? Kya koi aisi baat thi jo theek na lagi ho?"
+  },
+  {
+   "id": "ur-F31",
+   "section": "F. طویل پیراگراف (Long paragraphs)",
+   "kind": "long",
+   "text": "السلام علیکم اور آج کے سیشن میں خوش آمدید۔ آج ہم انٹرویو کی تیاری کے بارے میں بات کریں گے، آپ کو کیا ساتھ لانا چاہیے، عام سوالات کے جوابات کیسے دینے ہیں، اور انٹرویو کے بعد کیا ہوتا ہے۔ اگر کسی بھی وقت آپ کے ذہن میں کوئی سوال آئے تو براہ کرم مجھے روک کر پوچھیں۔ آپ کے کیریئر کے بارے میں کوئی سوال چھوٹا نہیں ہوتا، اور میں چاہتا ہوں کہ آپ ابھی پوچھیں بجائے اس کے کہ رات کو پریشان رہیں۔",
+   "transcript": "السلام علیکم اور آج کے سیشن میں خوش آمدید۔ آج ہم انٹرویو کی تیاری کے بارے میں بات کریں گے، آپ کو کیا ساتھ لانا چاہیے، عام سوالات کے جوابات کیسے دینے ہیں، اور انٹرویو کے بعد کیا ہوتا ہے۔ اگر کسی بھی وقت آپ کے ذہن میں کوئی سوال آئے تو براہ کرم مجھے روک کر پوچھیں۔ آپ کے کیریئر کے بارے میں کوئی سوال چھوٹا نہیں ہوتا، اور میں چاہتا ہوں کہ آپ ابھی پوچھیں بجائے اس کے کہ رات کو پریشان رہیں۔",
+   "note": "",
+   "max_seconds": 300,
+   "roman": "Assalam-o-alaikum aur aaj ke session mein khush aamdeed. Aaj hum interview ki tayyari ke baare mein baat karein ge, aap ko kya saath laana chahiye, aam sawalaat ke jawabaat kaise dene hain, aur interview ke baad kya hota hai. Agar kisi bhi waqt aap ke zehan mein koi sawal aaye to barah-e-karam mujhe rok kar poochhein. Aap ke career ke baare mein koi sawal chhota nahin hota, aur mein chahta hoon ke aap abhi poochhein bajaye is ke ke raat ko pareshan rahein."
+  },
+  {
+   "id": "ur-F32",
+   "section": "F. طویل پیراگراف (Long paragraphs)",
+   "kind": "long",
+   "text": "ہماری ویب سائٹ روزمرہ کے کام کے لیے دو سو پچاس سے زیادہ مفت tools پیش کرتی ہے۔ آپ PDF فائلیں merge کر سکتے ہیں، تصاویر convert کر سکتے ہیں، بڑی فائلیں compress کر سکتے ہیں، اور اپنی عمر، تنخواہ اور قرض کی قسط کا حساب لگا سکتے ہیں، وہ بھی بغیر کوئی account بنائے۔ سب کچھ آپ کے براؤزر میں چلتا ہے، جس کا مطلب ہے کہ آپ کی فائلیں آپ کے کمپیوٹر سے باہر نہیں جاتیں، اور کچھ install کرنے کی ضرورت نہیں۔ یہ آج مفت ہے اور مفت ہی رہے گا۔",
+   "transcript": "ہماری ویب سائٹ روزمرہ کے کام کے لیے دو سو پچاس سے زیادہ مفت tools پیش کرتی ہے۔ آپ PDF فائلیں merge کر سکتے ہیں، تصاویر convert کر سکتے ہیں، بڑی فائلیں compress کر سکتے ہیں، اور اپنی عمر، تنخواہ اور قرض کی قسط کا حساب لگا سکتے ہیں، وہ بھی بغیر کوئی account بنائے۔ سب کچھ آپ کے براؤزر میں چلتا ہے، جس کا مطلب ہے کہ آپ کی فائلیں آپ کے کمپیوٹر سے باہر نہیں جاتیں، اور کچھ install کرنے کی ضرورت نہیں۔ یہ آج مفت ہے اور مفت ہی رہے گا۔",
+   "note": "",
+   "max_seconds": 300,
+   "roman": "Hamari website rozmarra ke kaam ke liye do sau pachaas se zyada muft tools pesh karti hai. Aap PDF filein merge kar saktay hain, tasaaveer convert kar saktay hain, bari filein compress kar saktay hain, aur apni umar, tankhwah aur qarz ki qist ka hisaab laga saktay hain, woh bhi baghair koi account banaye. Sab kuch aap ke browser mein chalta hai, jis ka matlab hai ke aap ki filein aap ke computer se bahar nahin jaatin, aur kuch install karne ki zaroorat nahin. Yeh aaj muft hai aur muft hi rahe ga."
+  },
+  {
+   "id": "ur-G33-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "آپ کی دَرخواست مَنظُور ہو گئی ہے۔",
+   "transcript": "آپ کی درخواست منظور ہو گئی ہے۔",
+   "note": "Statements",
+   "max_seconds": 45,
+   "roman": "Aap ki darkhwast manzoor ho gayi hai."
+  },
+  {
+   "id": "ur-G33-2",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "مُلاقات جُمعرات کی صُبح ہے۔",
+   "transcript": "ملاقات جمعرات کی صبح ہے۔",
+   "note": "Statements",
+   "max_seconds": 45,
+   "roman": "Mulaqat jumeraat ki subah hai."
+  },
+  {
+   "id": "ur-G34-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "کیا آپ جُمعرات کی صُبح فارِغ ہیں؟",
+   "transcript": "کیا آپ جمعرات کی صبح فارغ ہیں؟",
+   "note": "Yes/no questions",
+   "max_seconds": 45,
+   "roman": "Kya aap jumeraat ki subah farigh hain?"
+  },
+  {
+   "id": "ur-G35-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "مُلاقات کِس وَقت شُروع ہوتی ہے؟",
+   "transcript": "ملاقات کس وقت شروع ہوتی ہے؟",
+   "note": "Wh-questions",
+   "max_seconds": 45,
+   "roman": "Mulaqat kis waqt shuru hoti hai?"
+  },
+  {
+   "id": "ur-G35-2",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "دَفتر کہاں ہے؟",
+   "transcript": "دفتر کہاں ہے؟",
+   "note": "Wh-questions",
+   "max_seconds": 45,
+   "roman": "Daftar kahan hai?"
+  },
+  {
+   "id": "ur-G36-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "ہمیں آپ کا شَناختی کارڈ، پوسٹ کوڈ اور ضَرُوری دَستاویزات چاہییں۔",
+   "transcript": "ہمیں آپ کا شناختی کارڈ، پوسٹ کوڈ اور ضروری دستاویزات چاہییں۔",
+   "note": "Lists",
+   "max_seconds": 45,
+   "roman": "Hamein aap ka shanakhti card, postcode aur zaroori dastawezaat chahiye."
+  },
+  {
+   "id": "ur-G37-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "مُلاقات جُمعرات کو ہے، جُمعہ کو نہیں۔",
+   "transcript": "ملاقات جمعرات کو ہے، جمعہ کو نہیں۔",
+   "note": "Contrastive focus. Take 1: stress مُلاقات.",
+   "max_seconds": 45,
+   "roman": "Mulaqat jumeraat ko hai, jumma ko nahin."
+  },
+  {
+   "id": "ur-G37-2",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "مُلاقات جُمعرات کو ہے، جُمعہ کو نہیں۔",
+   "transcript": "ملاقات جمعرات کو ہے، جمعہ کو نہیں۔",
+   "note": "Contrastive focus. Take 2: stress جُمعرات.",
+   "max_seconds": 45,
+   "roman": "Mulaqat jumeraat ko hai, jumma ko nahin."
+  },
+  {
+   "id": "ur-G37-3",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "مُلاقات جُمعرات کو ہے، جُمعہ کو نہیں۔",
+   "transcript": "ملاقات جمعرات کو ہے، جمعہ کو نہیں۔",
+   "note": "Contrastive focus. Take 3: stress جُمعہ.",
+   "max_seconds": 45,
+   "roman": "Mulaqat jumeraat ko hai, jumma ko nahin."
+  },
+  {
+   "id": "ur-G38-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "یہ نَوکری آپ کی ہے۔",
+   "transcript": "یہ نوکری آپ کی ہے۔",
+   "note": "Long vs short. Short",
+   "max_seconds": 45,
+   "roman": "Yeh naukri aap ki hai."
+  },
+  {
+   "id": "ur-G38-2",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "یہ نَوکری آپ کی ہے، اور مینیجر چاہتے ہیں کہ آپ پیر کی صُبح سے کام شُروع کر دیں، اگر آپ کو مُناسِب ہو۔",
+   "transcript": "یہ نوکری آپ کی ہے، اور مینیجر چاہتے ہیں کہ آپ پیر کی صبح سے کام شروع کر دیں، اگر آپ کو مناسب ہو۔",
+   "note": "Long vs short. Long",
+   "max_seconds": 45,
+   "roman": "Yeh naukri aap ki hai, aur manager chahtay hain ke aap peer ki subah se kaam shuru kar dein, agar aap ko munasib ho."
+  },
+  {
+   "id": "ur-G39-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "بَراہِ کَرم اپنا شَناختی کارڈ اور ضَرُوری دَستاویزات ساتھ لائیں۔",
+   "transcript": "براہ کرم اپنا شناختی کارڈ اور ضروری دستاویزات ساتھ لائیں۔",
+   "note": "Same sentence at three rates. Take 1: ~120 wpm (deliberate, slow).",
+   "max_seconds": 45,
+   "roman": "Barah e karam apna shanakhti card aur zaroori dastawezaat saath laayen."
+  },
+  {
+   "id": "ur-G39-2",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "بَراہِ کَرم اپنا شَناختی کارڈ اور ضَرُوری دَستاویزات ساتھ لائیں۔",
+   "transcript": "براہ کرم اپنا شناختی کارڈ اور ضروری دستاویزات ساتھ لائیں۔",
+   "note": "Same sentence at three rates. Take 2: ~150 wpm (normal conversation).",
+   "max_seconds": 45,
+   "roman": "Barah e karam apna shanakhti card aur zaroori dastawezaat saath laayen."
+  },
+  {
+   "id": "ur-G39-3",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "بَراہِ کَرم اپنا شَناختی کارڈ اور ضَرُوری دَستاویزات ساتھ لائیں۔",
+   "transcript": "براہ کرم اپنا شناختی کارڈ اور ضروری دستاویزات ساتھ لائیں۔",
+   "note": "Same sentence at three rates. Take 3: ~180 wpm (brisk, fast). Time each take and log the actual wpm in the manifest; do not guess it.",
+   "max_seconds": 45,
+   "roman": "Barah e karam apna shanakhti card aur zaroori dastawezaat saath laayen."
+  },
+  {
+   "id": "ur-G40-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "اَگر آپ دِلچَسپی رَکھتے ہیں تو میں آپ کا اِنٹرویو جُمعرات کی صُبح طے کر سَکتا ہوں۔",
+   "transcript": "اگر آپ دلچسپی رکھتے ہیں تو میں آپ کا انٹرویو جمعرات کی صبح طے کر سکتا ہوں۔",
+   "note": "Breath-group variation. Take 1: one breath group, no pause.",
+   "max_seconds": 45,
+   "roman": "Agar aap dilchaspi rakhtay hain to mein aap ka interview jumeraat ki subah tay kar sakta hoon."
+  },
+  {
+   "id": "ur-G40-2",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "اَگر آپ دِلچَسپی رَکھتے ہیں تو میں آپ کا اِنٹرویو جُمعرات کی صُبح طے کر سَکتا ہوں۔",
+   "transcript": "اگر آپ دلچسپی رکھتے ہیں تو میں آپ کا انٹرویو جمعرات کی صبح طے کر سکتا ہوں۔",
+   "note": "Breath-group variation. Take 2: two breath groups — pause after \"ہیں تو\", breathe, then continue.",
+   "max_seconds": 45,
+   "roman": "Agar aap dilchaspi rakhtay hain to mein aap ka interview jumeraat ki subah tay kar sakta hoon."
+  },
+  {
+   "id": "ur-G41-1",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "یہ بَہُت اَچھی خَبَر ہے، واقِعی۔ مُجھے آپ کے لیے بَہُت خُوشی ہُوئی۔",
+   "transcript": "یہ بہت اچھی خبر ہے، واقعی۔ مجھے آپ کے لیے بہت خوشی ہوئی۔",
+   "note": "Emotion by scenario. Warm — you are reassuring a worried candidate",
+   "max_seconds": 45,
+   "roman": "Yeh bohat achhi khabar hai, waqai. Mujhe aap ke liye bohat khushi hui."
+  },
+  {
+   "id": "ur-G41-2",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "میں سَمَجھتا ہوں، لیکِن آخِری تاریخ جُمعہ ہے، اور مُجھے اِس سے پَہلے دَستاویزات چاہییں۔",
+   "transcript": "میں سمجھتا ہوں، لیکن آخری تاریخ جمعہ ہے، اور مجھے اس سے پہلے دستاویزات چاہییں۔",
+   "note": "Emotion by scenario. Firm — you are holding a deadline with someone who is late",
+   "max_seconds": 45,
+   "roman": "Mein samajhta hoon, lekin aakhri tareekh jumma hai, aur mujhe is se pehlay dastawezaat chahiye."
+  },
+  {
+   "id": "ur-G41-3",
+   "section": "G. منظم لہجہ / Systematic prosody (one page — record in the same session, after §E)",
+   "kind": "sentence",
+   "text": "آپ کو نَوکری مِل گئی ہے — مُبارَک ہو، مُجھے آپ کے لیے بَہُت خُوشی ہے۔",
+   "transcript": "آپ کو نوکری مل گئی ہے — مبارک ہو، مجھے آپ کے لیے بہت خوشی ہے۔",
+   "note": "Emotion by scenario. Excited — you are telling a candidate they got the job",
+   "max_seconds": 45,
+   "roman": "Aap ko naukri mil gayi hai — mubarak ho, mujhe aap ke liye bohat khushi hai."
+  },
+  {
+   "id": "ur-H42",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "پَل — پھَل",
+   "transcript": "پل — پھل",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "pal — phal; /p/ vs /pʰ/; \"moment\" vs \"fruit\""
+  },
+  {
+   "id": "ur-H43",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "تال — تھال",
+   "transcript": "تال — تھال",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "taal — thaal; /t̪/ vs /t̪ʰ/; \"rhythm\" vs \"plate\""
+  },
+  {
+   "id": "ur-H44",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "ٹال — ٹھال",
+   "transcript": "ٹال — ٹھال",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "ṭaal — ṭhaal; /ʈ/ vs /ʈʰ/; \"postpone\" vs \"wood shop\""
+  },
+  {
+   "id": "ur-H45",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "چل — چھل",
+   "transcript": "چل — چھل",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "chal — chhal; /tʃ/ vs /tʃʰ/; \"move\" vs \"deceit\""
+  },
+  {
+   "id": "ur-H46",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "کَل — کھَل",
+   "transcript": "کل — کھل",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "kal — khal; /k/ vs /kʰ/; \"yesterday/tomorrow\" vs \"skin\""
+  },
+  {
+   "id": "ur-H47",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "بَل — بھَل",
+   "transcript": "بل — بھل",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "bal — bhal; /b/ vs /bʱ/; \"strength\" vs \"forehead\""
+  },
+  {
+   "id": "ur-H48",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "گال — گھال",
+   "transcript": "گال — گھال",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "gaal — ghaal; /ɡ/ vs /ɡʱ/; \"cheek\" vs \"as in ghaalmel\""
+  },
+  {
+   "id": "ur-H49",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "تال — ٹال",
+   "transcript": "تال — ٹال",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "taal — ṭaal; dental /t̪/ vs retroflex /ʈ/; \"rhythm\" vs \"postpone\""
+  },
+  {
+   "id": "ur-H50",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "دال — ڈال",
+   "transcript": "دال — ڈال",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "daal — ḍaal; dental /d̪/ vs retroflex /ɖ/; \"lentils\" vs \"branch\""
+  },
+  {
+   "id": "ur-H51",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "سات — ساتھ",
+   "transcript": "سات — ساتھ",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "saat — saath; final /t̪/ vs /t̪ʰ/; \"seven\" vs \"together\""
+  },
+  {
+   "id": "ur-H52",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "مت — مات",
+   "transcript": "مت — مات",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "mat — maat; short /a/ vs long /aː/; \"opinion\" vs \"defeat\""
+  },
+  {
+   "id": "ur-H53",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "دِن — دِین",
+   "transcript": "دن — دین",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "din — deen; /ɪ/ vs /iː/; \"day\" vs \"faith\""
+  },
+  {
+   "id": "ur-H54",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "سال — شال",
+   "transcript": "سال — شال",
+   "note": "Read as A, B, A, B with a short pause between words.",
+   "max_seconds": 45,
+   "roman": "saal — shaal; /s/ vs /ʃ/; \"year\" vs \"shawl\""
+  },
+  {
+   "id": "ur-H55",
+   "section": "H. علاقائی امتیازی جوڑے / Regional minimal pairs (record after §G)",
+   "kind": "sentence",
+   "text": "ہیں — ہے",
+   "transcript": "ہیں — ہے",
+   "note": "Nasal vowel (coverage item, not a settled phoneme)",
+   "max_seconds": 45,
+   "roman": "hain — hai"
+  },
+  {
+   "id": "ur-I56",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "دھوپ میں دودھ مت رکھیں، دھیان سے اسے گھر کے اندر لے جائیں۔",
+   "transcript": "دھوپ میں دودھ مت رکھیں، دھیان سے اسے گھر کے اندر لے جائیں۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Dhoop mein doodh mat rakhein, dhiyan se ise ghar ke andar le jaayein."
+  },
+  {
+   "id": "ur-I57",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "میں نے کتابوں کے ڈھیر میں اپنی پرانی ڈائری ڈھونڈ لی۔",
+   "transcript": "میں نے کتابوں کے ڈھیر میں اپنی پرانی ڈائری ڈھونڈ لی۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Mein ne kitaabon ke dher mein apni puraani diary dhoond li."
+  },
+  {
+   "id": "ur-I58",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "باغ میں پھول کھلے ہیں اور درختوں پر پھل لگے ہیں۔",
+   "transcript": "باغ میں پھول کھلے ہیں اور درختوں پر پھل لگے ہیں۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Baagh mein phool khilay hain aur darakhton par phal lagay hain."
+  },
+  {
+   "id": "ur-I59",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "گھڑی دیکھیں، گاڑی ایک گھنٹے میں بڑی سڑک پر پہنچ جائے گی۔",
+   "transcript": "گھڑی دیکھیں، گاڑی ایک گھنٹے میں بڑی سڑک پر پہنچ جائے گی۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Ghari dekhein, gaari aik ghantay mein bari sarak par pohanch jaaye gi."
+  },
+  {
+   "id": "ur-I60",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "بچے نے کتاب پڑھی اور اس کا شوق بڑھ گیا۔",
+   "transcript": "بچے نے کتاب پڑھی اور اس کا شوق بڑھ گیا۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Bachay ne kitaab parhi aur us ka shauq barh gaya."
+  },
+  {
+   "id": "ur-I61",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "یہ ظاہر ہے کہ ثبوت کے بغیر ذرا سی غلط بات بھی نقصان دیتی ہے۔",
+   "transcript": "یہ ظاہر ہے کہ ثبوت کے بغیر ذرا سی غلط بات بھی نقصان دیتی ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Yeh zaahir hai ke saboot ke baghair zara si ghalat baat bhi nuqsaan deti hai."
+  },
+  {
+   "id": "ur-I62",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "ٹیلی ویژن پر خبر آئی کہ کل ژالہ باری ہو سکتی ہے۔",
+   "transcript": "ٹیلی ویژن پر خبر آئی کہ کل ژالہ باری ہو سکتی ہے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Television par khabar aayi ke kal zhaala baari ho sakti hai."
+  },
+  {
+   "id": "ur-I63",
+   "section": "I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)",
+   "kind": "sentence",
+   "text": "ان شاء اللہ ہم شروع میں ہی قیمت طے کر لیں گے۔",
+   "transcript": "ان شاء اللہ ہم شروع میں ہی قیمت طے کر لیں گے۔",
+   "note": "",
+   "max_seconds": 45,
+   "roman": "Insha Allah hum shuru mein hi qeemat tay kar lein ge."
+  }
+ ]
+}

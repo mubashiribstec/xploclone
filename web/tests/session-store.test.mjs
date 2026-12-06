@@ -68,3 +68,10 @@ test("the number of stored sessions is bounded", () => {
   assert.ok(readdirSync(dir).length <= store.MAX_SESSIONS);
   assert.ok(store.verifySession(tokens.at(-1)));
 });
+
+test("a session remembers who logged in; old numeric sessions are the admin", () => {
+  const t = store.createSession(Date.now(), { username: "ali", role: "member" });
+  assert.deepEqual(store.getSession(t), { username: "ali", role: "member" });
+  const a = store.createSession();
+  assert.deepEqual(store.getSession(a), { username: "admin", role: "admin" });
+});

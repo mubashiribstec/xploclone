@@ -1,23 +1,16 @@
 import { NextResponse } from "next/server";
-import { requireWebSession } from "@/lib/web-rate-limit";
+import { proxyToApi } from "@/lib/api-proxy";
 
-// Voice list, proxied server-side (no API key needed for this route).
-// Requires a valid owner web session (M1) — the list is part of the admin UI.
-const API_URL = process.env.XPLOCLONE_API_URL ?? "http://localhost:8000";
-
+// GET: the logged-in person's voices (admin: ?all=1 lists everyone's, for
+// management only). POST {person, variant}: a new voice of YOUR OWN voice;
+// it stays unusable until its consent statement is recorded (Record page).
 export async function GET(req: Request) {
-  const session = requireWebSession(req);
-  if (!session.ok) {
-    return NextResponse.json({ detail: "Web login required." }, { status: session.status });
-  }
-  let res: Response;
-  try {
-    res = await fetch(`${API_URL}/v1/voices`);
-  } catch {
-    return NextResponse.json({ voices: [] }, { status: 502 });
-  }
-  if (!res.ok) {
-    return NextResponse.json({ voices: [] }, { status: res.status });
-  }
-  return NextResponse.json(await res.json());
+  const all = new URL(req.url).searchParams.get("all") === "1";
+  const res = await proxyToApi(req, `/v1/voices${all ? "?all=1" : ""}`);
+  if (res.status === 502) return NextResponse.json({ voices: [] }, { status: 502 });
+  return res;
+}
+
+export async function POST(req: Request) {
+  return proxyToApi(req, "/v1/voices", { method: "POST", perMin: 20 });
 }

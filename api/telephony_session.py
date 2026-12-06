@@ -49,6 +49,7 @@ from .logging_config import logger
 from .prosody import DEFAULT_PROSODY, ProsodySettings
 from .rate_limit import SYNTHESIS_QUEUE, URDU_QUEUE
 from .telephony_audio import FRAME_BYTES, PHONE_SAMPLE_RATE, ULAW_SILENCE, pcm16_to_ulaw
+from .voices import is_urdu
 
 END_MARK = "xploclone-end"
 START_TIMEOUT_S = 10.0
@@ -430,7 +431,7 @@ async def _xploclone_synthesizer(
     # could synthesise on the GPU alongside POST /v1/tts. The WebSocket
     # handler acquires the slot itself and passes its own synthesizer,
     # so it never reaches this function (no double acquire).
-    slot = URDU_QUEUE if voice_id == "mubashir-ur" else SYNTHESIS_QUEUE  # audit P1-7
+    slot = URDU_QUEUE if is_urdu(voice_id) else SYNTHESIS_QUEUE  # audit P1-7
     if not await slot.acquire(f"{voice_id} (phone call)"):
         raise EngineBusy(voice_id, slot.busy_message())
     try:

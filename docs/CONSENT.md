@@ -1,6 +1,16 @@
 # Voice consent — Mubashir Ali (TEMPLATE — private copy only)
 
 **Do not commit a signed copy of this file to the public repo.**
+
+**Team members' voices (added 2026-12-03).** Each person who tests
+XploClone with their own voice gives consent in the app itself: the first
+Record-page prompt is a spoken consent statement in their name ("My name is
+… I am recording my own voice for XploClone, and I agree that it can be
+cloned for testing in this project. On my request it will be deleted at any
+time."). The voice cannot be used until that take is saved; it is kept with
+the voice as the record, and deleting the voice or the login deletes it.
+Only that person can use their voice (`api/access.py`). Use this template as
+well if a voice is ever used beyond testing.
 Keep the signed original in a private, encrypted store with the
 recordings. This template records the scope the owner agreed to.
 

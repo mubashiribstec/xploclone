@@ -1,7 +1,40 @@
 # User Guide — XploClone web UI
 
-The web UI is a **single-owner admin UI**, not a public service.
-There is no signup. One owner password, set at install time.
+The web UI is a private tool, not a public service. There is no signup.
+The owner logs in with the password set at install time (username empty or
+`admin`); the people testing with the owner get a login from the owner on
+the **Users** page. Each person sees and uses only their own voices.
+
+## Record your voice (Record page)
+
+1. **Voices → Add a voice — your own**: your name and the language
+   (English US, English British, or Urdu). You go straight to Record.
+2. Tick "I am …, recording my own voice". Use a headset or a quiet room.
+   "Test the microphone level first" shows your level (green is good,
+   red means too loud).
+3. **Prompt 1 is the consent statement.** Read it; the voice cannot be
+   used before it is saved.
+4. Read each prompt: **Record** (or the Space key), read, **Stop**. The take
+   is saved at once with plain warnings (too quiet, clipped, noisy, long
+   pause) — record it again if there is one. After a clean take the page
+   moves to the next prompt.
+5. After 4–6 clean sentences press **Use my takes as the voice**: your
+   cleanest takes (about 15–20 s; Urdu 12 s) become the recording the voice
+   is copied from. Try it on Generate.
+6. Carry on when you have time: the full set (about 20 minutes, every sound
+   of the language, sustained vowels last) is the training set for
+   fine-tuning later — **Download training set (.zip)** exports it
+   (WAVs + `metadata.csv`). Fine-tuning needs a GPU and is not done here.
+
+The microphone works only on `https://` (or on the server itself as
+`http://localhost`). From another PC open `https://<server-ip>:3443`.
+
+## Users (owner only)
+
+**Users → Add a login**: a username and a password (Generate makes one).
+Give it to the person privately; it is not shown again. Reset password or
+Delete (deletes the login AND its voices, recordings and generated audio)
+are on the same page.
 
 ## Log in
 

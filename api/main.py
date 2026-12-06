@@ -44,6 +44,9 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from . import takes as TAKES
+from . import users as USERS
+from .access import AccessDenied, Caller, caller, can_manage, require_consent, require_use
 from .audio import SAMPLE_RATE, pcm16_to_wav
 from .auth import bearer_token, hash_key, require_api_key
 from .cache import AudioCache
@@ -70,7 +73,17 @@ from .reference_upload import (
 )
 from .telephony_stream import router as telephony_stream_router
 from .text_pipeline import prepare_text
-from .voices import VOICES, get_voice
+from .voices import (
+    VOICES,
+    VoiceError,
+    all_voices,
+    create_voice,
+    delete_voice,
+    get_voice,
+    is_urdu,
+    owned_voice_ids,
+    update_voice,
+)
 
 
 @asynccontextmanager
@@ -115,7 +128,7 @@ urdu_queue = URDU_QUEUE  # Urdu: its own slot (audit P1-7)
 
 
 def _queue_for(voice_id: str) -> SynthesisQueue:
-    return urdu_queue if voice_id == "mubashir-ur" else synthesis_queue
+    return urdu_queue if is_urdu(voice_id) else synthesis_queue
 
 
 # Identical-request audio cache (in-memory, per process). Keyed by
@@ -128,7 +141,7 @@ LIBRARY_IDS: OrderedDict[str, str] = OrderedDict()
 
 
 class TTSRequest(BaseModel):
-    voice_id: str = Field(..., description="One of mubashir-en-us, mubashir-en-gb, mubashir-ur")
+    voice_id: str = Field(..., description="A voice id from GET /v1/voices")
     # No max_length here: over-long text is a 400 (m1), not Pydantic's 422.
     # The limit is enforced in the endpoint from SETTINGS.max_chars (m6).
     text: str = Field(..., min_length=1)
@@ -241,23 +254,99 @@ def metrics() -> str:
     return METRICS.render_prometheus()
 
 
+def _denied(exc: AccessDenied | VoiceError | USERS.UserError | UploadRejected) -> JSONResponse:
+    status = getattr(exc, "status", 400)
+    return JSONResponse(
+        status_code=status, content={"detail": {"code": exc.code, "message": exc.message}}
+    )
+
+
+def _voice_json(v: Any, who: Caller | None) -> dict[str, Any]:
+    out = v.public()
+    # The engine that actually serves this voice right now (chatterbox-nano
+    # in CPU mode), not a fixed label.
+    out["engine"] = REGISTRY.engine_label(v.voice_id)
+    out["status"] = REGISTRY.status(v.voice_id) if v.has_consent else "needs_consent"
+    if who is not None:
+        out["mine"] = v.owner == who.username
+        out["can_delete"] = can_manage(v, who)
+    return out
+
+
 @app.get("/v1/voices")
-def list_voices() -> dict[str, object]:
+def list_voices(request: Request, all: bool = False) -> dict[str, object]:
+    """Without the API key: the owner's built-in voices (public, as before).
+    With it: the caller's own voices; ``all=1`` (admin) lists everyone's
+    voices for management — listing is not using (see api/access.py)."""
+    if not request.headers.get("authorization"):
+        return {"voices": [_voice_json(v, None) for v in VOICES]}
+    require_api_key(request)
+    try:
+        who = caller(request)
+    except AccessDenied as exc:
+        raise HTTPException(
+            status_code=exc.status, detail={"code": exc.code, "message": exc.message}
+        ) from exc
+    voices = all_voices()
+    if not (all and who.is_admin):
+        voices = [v for v in voices if v.owner == who.username]
     return {
-        "voices": [
-            {
-                "voice_id": v.voice_id,
-                "language": v.language,
-                "accent": v.accent,
-                # The engine that actually serves this voice right now
-                # (chatterbox-nano in CPU mode), not a fixed label.
-                "engine": REGISTRY.engine_label(v.voice_id),
-                "status": REGISTRY.status(v.voice_id),
-                "description": v.description,
-            }
-            for v in VOICES
-        ]
+        "voices": [_voice_json(v, who) for v in voices],
+        "me": {"username": who.username, "role": who.role},
     }
+
+
+class CreateVoiceRequest(BaseModel):
+    person: str = Field(..., min_length=2, max_length=60)
+    variant: str = Field(..., pattern="^(en-us|en-gb|ur)$")
+
+
+@app.post("/v1/voices")
+async def create_voice_endpoint(body: CreateVoiceRequest, request: Request) -> JSONResponse:
+    """A new voice for the CALLER's own voice. Unusable until its consent
+    statement is recorded (Record page)."""
+    require_api_key(request)
+    try:
+        who = caller(request)
+        voice = await asyncio.to_thread(create_voice, body.person, body.variant, who.username)
+    except (AccessDenied, VoiceError) as exc:
+        return _denied(exc)
+    logger.info(
+        "voice created", extra={"fields": {"voice_id": voice.voice_id, "owner": who.username}}
+    )
+    return JSONResponse(status_code=201, content=_voice_json(voice, who))
+
+
+def _remove_voice_files(voice_id: str) -> None:
+    import shutil
+
+    ref = Path(REGISTRY.ref_dir)
+    for name in (f"{voice_id}.wav", f"{voice_id}.txt"):
+        (ref / name).unlink(missing_ok=True)
+    folder = ref / voice_id
+    if folder.is_dir() and folder.parent == ref:
+        shutil.rmtree(folder)
+    LIBRARY.delete_voice(voice_id)
+
+
+@app.delete("/v1/voices/{voice_id}")
+async def delete_voice_endpoint(voice_id: str, request: Request) -> JSONResponse:
+    """Delete a voice and EVERYTHING recorded or generated with it."""
+    require_api_key(request)
+    try:
+        who = caller(request)
+        voice = get_voice(voice_id)
+        if voice is None:
+            raise AccessDenied(404, "unknown_voice", "Unknown voice.")
+        if not can_manage(voice, who):
+            raise AccessDenied(403, "not_your_voice", "Only its owner or the admin can delete it.")
+        await asyncio.to_thread(delete_voice, voice_id)
+    except (AccessDenied, VoiceError) as exc:
+        return _denied(exc)
+    await asyncio.to_thread(_remove_voice_files, voice_id)
+    _reference_changed(voice_id)
+    logger.info("voice deleted", extra={"fields": {"voice_id": voice_id, "by": who.username}})
+    return JSONResponse(content={"deleted": voice_id})
 
 
 @app.put("/v1/voices/{voice_id}/reference")
@@ -277,6 +366,11 @@ async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
             status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
         )
     require_api_key(request)
+    try:
+        voice = require_use(get_voice(voice_id), caller(request))
+        require_consent(voice)
+    except AccessDenied as exc:
+        return _denied(exc)
     allowed, retry_after = rate_limiter.allow(hash_key(bearer_token(request) or ""))
     if not allowed:
         return JSONResponse(
@@ -347,6 +441,10 @@ def _clip_voice_or_error(voice_id: str, request: Request) -> JSONResponse | None
             status_code=exc.status, content={"detail": {"code": exc.code, "message": exc.message}}
         )
     require_api_key(request)
+    try:
+        require_use(get_voice(voice_id), caller(request))
+    except AccessDenied as exc:
+        return _denied(exc)
     return None
 
 
@@ -423,23 +521,45 @@ def _no_item() -> JSONResponse:
 async def library_list(
     request: Request, voice_id: str | None = None, limit: int = 50, offset: int = 0
 ) -> JSONResponse:
-    """Generated audio kept on the server, newest first."""
+    """Generated audio kept on the server, newest first — the caller's
+    own voices only."""
     require_api_key(request)
+    try:
+        mine = owned_voice_ids(caller(request).username)
+    except AccessDenied as exc:
+        return _denied(exc)
     limit = max(1, min(200, limit))
-    data = await asyncio.to_thread(LIBRARY.list, voice_id, limit, max(0, offset))
+    data = await asyncio.to_thread(LIBRARY.list, voice_id, limit, max(0, offset), mine)
     return JSONResponse(content=data)
+
+
+def _own_item(item_id: str, request: Request) -> bool:
+    """True if the library item exists and belongs to the caller's voice."""
+    meta = LIBRARY.get(item_id)
+    if meta is None:
+        return False
+    return str(meta.get("voice_id")) in owned_voice_ids(caller(request).username)
 
 
 @app.get("/v1/library/summary")
 async def library_summary(request: Request) -> JSONResponse:
     """Likes / dislikes per voice and preset — which style works best."""
     require_api_key(request)
-    return JSONResponse(content=await asyncio.to_thread(LIBRARY.summary))
+    try:
+        mine = owned_voice_ids(caller(request).username)
+    except AccessDenied as exc:
+        return _denied(exc)
+    return JSONResponse(content=await asyncio.to_thread(LIBRARY.summary, mine))
 
 
 @app.get("/v1/library/{item_id}/audio")
 async def library_audio(item_id: str, request: Request) -> Response:
     require_api_key(request)
+    try:
+        if not _own_item(item_id, request):
+            return _no_item()
+    except AccessDenied as exc:
+        return _denied(exc)
     path = LIBRARY.audio_path(item_id)
     if path is None:
         return _no_item()
@@ -454,6 +574,11 @@ class RatingRequest(BaseModel):
 async def library_rate(item_id: str, body: RatingRequest, request: Request) -> JSONResponse:
     """+1 = sounds like me, -1 = does not, 0 = clear."""
     require_api_key(request)
+    try:
+        if not _own_item(item_id, request):
+            return _no_item()
+    except AccessDenied as exc:
+        return _denied(exc)
     meta = await asyncio.to_thread(LIBRARY.rate, item_id, body.rating)
     return JSONResponse(content=meta) if meta is not None else _no_item()
 
@@ -461,6 +586,11 @@ async def library_rate(item_id: str, body: RatingRequest, request: Request) -> J
 @app.delete("/v1/library/{item_id}")
 async def library_delete(item_id: str, request: Request) -> JSONResponse:
     require_api_key(request)
+    try:
+        if not _own_item(item_id, request):
+            return _no_item()
+    except AccessDenied as exc:
+        return _denied(exc)
     if not await asyncio.to_thread(LIBRARY.delete, item_id):
         return _no_item()
     return JSONResponse(content={"deleted": item_id})
@@ -497,7 +627,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             detail={
                 "code": "unknown_voice",
                 "message": f"Unknown voice_id: {payload.voice_id}. "
-                "Valid voices: mubashir-en-us, mubashir-en-gb, mubashir-ur.",
+                "GET /v1/voices lists the voices you can use.",
             },
         )
     if payload.format not in ("wav", "pcm16"):
@@ -528,6 +658,12 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             detail={"code": "invalid_preset", "message": str(exc)},
         ) from exc
     require_api_key(request)
+    try:
+        require_use(voice, caller(request))
+        require_consent(voice)
+    except AccessDenied as exc:
+        METRICS.record(payload.voice_id, str(exc.status), 0.0, error_code=exc.code)
+        return _denied(exc)
     # Rate-limit on the token hash (m5) — not on the full "Bearer …"
     # header, so "Bearer" vs "bearer" spellings share one bucket.
     token = bearer_token(request) or ""
@@ -898,6 +1034,229 @@ def _streaming_pcm16_response(
             **_prosody_headers(prosody),
             "Content-Disposition": f'attachment; filename="xploclone-{payload.voice_id}.pcm16"',
         },
+    )
+
+
+# ── Logins for the people testing with the owner (api/users.py) ────────────
+
+
+class VerifyRequest(BaseModel):
+    username: str = Field(..., max_length=64)
+    password: str = Field(..., max_length=200)
+
+
+@app.post("/v1/auth/verify")
+async def auth_verify(body: VerifyRequest, request: Request) -> JSONResponse:
+    """Check a member's password (called by the web login; API key required).
+    The admin's password is checked by the web UI itself, never here."""
+    require_api_key(request)
+    user = await asyncio.to_thread(USERS.verify, body.username, body.password)
+    if user is None:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": {"code": "bad_login", "message": "Wrong username or password."}},
+        )
+    return JSONResponse(content=user)
+
+
+def _admin_only(request: Request) -> Caller:
+    require_api_key(request)
+    who = caller(request)
+    if not who.is_admin:
+        raise AccessDenied(403, "admin_only", "Only the admin can manage logins.")
+    return who
+
+
+class NewUserRequest(BaseModel):
+    username: str = Field(..., max_length=64)
+    password: str = Field(..., max_length=200)
+
+
+class PasswordRequest(BaseModel):
+    password: str = Field(..., max_length=200)
+
+
+@app.get("/v1/users")
+async def users_list(request: Request) -> JSONResponse:
+    try:
+        _admin_only(request)
+    except AccessDenied as exc:
+        return _denied(exc)
+    users = await asyncio.to_thread(USERS.list_users)
+    voices = all_voices()
+    for u in users:
+        u["voices"] = [v.voice_id for v in voices if v.owner == u["username"]]
+    return JSONResponse(content={"users": users})
+
+
+@app.post("/v1/users")
+async def users_create(body: NewUserRequest, request: Request) -> JSONResponse:
+    try:
+        _admin_only(request)
+        user = await asyncio.to_thread(USERS.create_user, body.username, body.password)
+    except (AccessDenied, USERS.UserError) as exc:
+        return _denied(exc)
+    logger.info("login created", extra={"fields": {"username": user["username"]}})
+    return JSONResponse(status_code=201, content=user)
+
+
+@app.post("/v1/users/{username}/password")
+async def users_password(username: str, body: PasswordRequest, request: Request) -> JSONResponse:
+    """Admin resets anyone's password; a member changes their own."""
+    require_api_key(request)
+    try:
+        who = caller(request)
+        if not (who.is_admin or who.username == username):
+            raise AccessDenied(403, "admin_only", "You can only change your own password.")
+        await asyncio.to_thread(USERS.set_password, username, body.password)
+    except (AccessDenied, USERS.UserError) as exc:
+        return _denied(exc)
+    return JSONResponse(content={"ok": True})
+
+
+@app.delete("/v1/users/{username}")
+async def users_delete(username: str, request: Request) -> JSONResponse:
+    """Remove a login AND its voices, recordings and generated audio."""
+    try:
+        _admin_only(request)
+        await asyncio.to_thread(USERS.delete_user, username)
+    except (AccessDenied, USERS.UserError) as exc:
+        return _denied(exc)
+    removed = []
+    for v in all_voices():
+        if v.owner == username and not v.builtin:
+            await asyncio.to_thread(delete_voice, v.voice_id)
+            await asyncio.to_thread(_remove_voice_files, v.voice_id)
+            removed.append(v.voice_id)
+    AUDIO_CACHE.clear()
+    logger.info("login deleted", extra={"fields": {"username": username, "voices": len(removed)}})
+    return JSONResponse(content={"deleted": username, "voices_deleted": removed})
+
+
+# ── Record page: prompts and takes (api/takes.py) ──────────────────────────
+
+
+def _usable_voice(voice_id: str, request: Request) -> Any:
+    require_api_key(request)
+    return require_use(get_voice(voice_id), caller(request))
+
+
+@app.get("/v1/voices/{voice_id}/prompts")
+async def prompts_list(voice_id: str, request: Request) -> JSONResponse:
+    """What to read, in order (consent first), with each prompt's take."""
+    try:
+        voice = _usable_voice(voice_id, request)
+    except AccessDenied as exc:
+        return _denied(exc)
+    index = await asyncio.to_thread(TAKES.load_index, REGISTRY.ref_dir, voice_id)
+    prompts = [{**p, "take": index.get(p["id"])} for p in TAKES.prompts_for(voice)]
+    summary = await asyncio.to_thread(TAKES.summary, REGISTRY.ref_dir, voice)
+    return JSONResponse(
+        content={"voice": _voice_json(voice, None), "prompts": prompts, "summary": summary}
+    )
+
+
+@app.put("/v1/voices/{voice_id}/takes/{prompt_id}")
+async def take_save(voice_id: str, prompt_id: str, request: Request) -> JSONResponse:
+    """Save (or replace) the take for one prompt. Body: the recording.
+    ``X-Own-Voice-Confirmed: true`` is required, as for uploads."""
+    try:
+        voice = _usable_voice(voice_id, request)
+        prompt = TAKES.find_prompt(voice, prompt_id)
+        if prompt is None:
+            raise AccessDenied(404, "unknown_prompt", "Unknown prompt.")
+        if not prompt.get("consent"):
+            require_consent(voice)
+        if request.headers.get("x-own-voice-confirmed", "").lower() != "true":
+            raise UploadRejected(400, "consent_required", "Confirm this is your own voice.")
+        chunks: list[bytes] = []
+        size = 0
+        async for part in request.stream():
+            size += len(part)
+            if size > TAKES.MAX_TAKE_BYTES:
+                raise UploadRejected(413, "too_large", "The recording is too large.")
+            chunks.append(part)
+        meta = await asyncio.to_thread(
+            TAKES.save_take, REGISTRY.ref_dir, voice, prompt, b"".join(chunks)
+        )
+    except (AccessDenied, UploadRejected) as exc:
+        return _denied(exc)
+    if prompt.get("consent") and not voice.builtin:
+        voice = await asyncio.to_thread(
+            update_voice,
+            voice_id,
+            consent={"prompt_id": prompt_id, "recorded_at": meta["recorded_at"]},
+        )
+        logger.info("voice consent recorded", extra={"fields": {"voice_id": voice_id}})
+    summary = await asyncio.to_thread(TAKES.summary, REGISTRY.ref_dir, voice)
+    return JSONResponse(
+        content={"take": meta, "summary": summary, "status": _voice_json(voice, None)["status"]}
+    )
+
+
+@app.get("/v1/voices/{voice_id}/takes/{prompt_id}/audio")
+async def take_audio(voice_id: str, prompt_id: str, request: Request) -> Response:
+    try:
+        _usable_voice(voice_id, request)
+    except AccessDenied as exc:
+        return _denied(exc)
+    path = TAKES.take_path(REGISTRY.ref_dir, voice_id, prompt_id)
+    if path is None:
+        return JSONResponse(
+            status_code=404, content={"detail": {"code": "no_take", "message": "No take yet."}}
+        )
+    return Response(content=await asyncio.to_thread(path.read_bytes), media_type="audio/wav")
+
+
+@app.delete("/v1/voices/{voice_id}/takes/{prompt_id}")
+async def take_delete(voice_id: str, prompt_id: str, request: Request) -> JSONResponse:
+    try:
+        voice = _usable_voice(voice_id, request)
+        if prompt_id.endswith("-consent") and not voice.builtin:
+            raise AccessDenied(409, "consent_take", "Record the consent statement again instead.")
+        await asyncio.to_thread(TAKES.delete_take, REGISTRY.ref_dir, voice_id, prompt_id)
+    except AccessDenied as exc:
+        return _denied(exc)
+    except KeyError:
+        return JSONResponse(
+            status_code=404, content={"detail": {"code": "no_take", "message": "No take yet."}}
+        )
+    return JSONResponse(
+        content={"summary": await asyncio.to_thread(TAKES.summary, REGISTRY.ref_dir, voice)}
+    )
+
+
+@app.post("/v1/voices/{voice_id}/takes/use-as-reference")
+async def takes_to_reference(voice_id: str, request: Request) -> JSONResponse:
+    """Join the cleanest sentence takes into one recording for the voice."""
+    try:
+        voice = _usable_voice(voice_id, request)
+        require_consent(voice)
+        if voice.variant == "ur" and not REGISTRY.urdu.configured:
+            raise UploadRejected(503, "engine_unavailable", "The Urdu engine is not installed.")
+        result = await asyncio.to_thread(TAKES.build_reference, REGISTRY.ref_dir, voice)
+    except (AccessDenied, UploadRejected) as exc:
+        return _denied(exc)
+    _reference_changed(voice_id)
+    return JSONResponse(content={**result, "status": REGISTRY.status(voice_id)})
+
+
+@app.get("/v1/voices/{voice_id}/takes/export")
+async def takes_export(voice_id: str, request: Request) -> Response:
+    """Every take + metadata.csv as a zip: the training set for a fine-tune."""
+    try:
+        voice = _usable_voice(voice_id, request)
+    except AccessDenied as exc:
+        return _denied(exc)
+    path = await asyncio.to_thread(TAKES.export_zip, REGISTRY.ref_dir, voice)
+    try:
+        data = await asyncio.to_thread(path.read_bytes)
+    finally:
+        path.unlink(missing_ok=True)
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{voice_id}-recordings.zip"'},
     )
 
 

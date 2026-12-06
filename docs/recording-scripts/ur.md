@@ -274,3 +274,27 @@ is what matters.
 53. دِن — دِین  (din — deen; /ɪ/ vs /iː/; "day" vs "faith")
 54. سال — شال  (saal — shaal; /s/ vs /ʃ/; "year" vs "shawl")
 55. Nasal vowel (coverage item, not a settled phoneme): ہیں — ہے  (hain — hai)
+
+## I. آوازوں کی تکمیل / Sound coverage (added 2026-12-03, for the Record page)
+
+Checked letter by letter against sections A–H: the aspirated sounds
+دھ and ڈھ did not occur at all, ژ (zh) was missing, and پھ, گھ, ڑ and غ
+were rare. These sentences add them with everyday words. Written without
+vowel marks (same rule as §A–§F); a native Urdu reader should check them.
+
+56. دھوپ میں دودھ مت رکھیں، دھیان سے اسے گھر کے اندر لے جائیں۔
+    (Dhoop mein doodh mat rakhein, dhiyan se ise ghar ke andar le jaayein.)
+57. میں نے کتابوں کے ڈھیر میں اپنی پرانی ڈائری ڈھونڈ لی۔
+    (Mein ne kitaabon ke dher mein apni puraani diary dhoond li.)
+58. باغ میں پھول کھلے ہیں اور درختوں پر پھل لگے ہیں۔
+    (Baagh mein phool khilay hain aur darakhton par phal lagay hain.)
+59. گھڑی دیکھیں، گاڑی ایک گھنٹے میں بڑی سڑک پر پہنچ جائے گی۔
+    (Ghari dekhein, gaari aik ghantay mein bari sarak par pohanch jaaye gi.)
+60. بچے نے کتاب پڑھی اور اس کا شوق بڑھ گیا۔
+    (Bachay ne kitaab parhi aur us ka shauq barh gaya.)
+61. یہ ظاہر ہے کہ ثبوت کے بغیر ذرا سی غلط بات بھی نقصان دیتی ہے۔
+    (Yeh zaahir hai ke saboot ke baghair zara si ghalat baat bhi nuqsaan deti hai.)
+62. ٹیلی ویژن پر خبر آئی کہ کل ژالہ باری ہو سکتی ہے۔
+    (Television par khabar aayi ke kal zhaala baari ho sakti hai.)
+63. ان شاء اللہ ہم شروع میں ہی قیمت طے کر لیں گے۔
+    (Insha Allah hum shuru mein hi qeemat tay kar lein ge.)

@@ -1,0 +1,18 @@
+# XploClone HTTPS front (2026-12-03). Browsers give a page the microphone
+# only over https (or on localhost), so the Record page needs this when the
+# web UI is opened from another machine on the LAN.
+#
+# Caddy's own local certificate authority signs a certificate for the
+# server's LAN address. Browsers show a warning once ("not trusted"); to
+# remove it, install the root certificate the installer copies to
+# data/xploclone-local-ca.crt on each device (docs/INSTALL.md).
+{
+	admin off
+	auto_https disable_redirects
+	skip_install_trust
+	local_certs
+}
+
+{$XPLOCLONE_HTTPS_SITES:https://localhost:3443} {
+	reverse_proxy {$XPLOCLONE_WEB_UPSTREAM:web:3000}
+}

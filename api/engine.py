@@ -55,8 +55,8 @@ from .prosody import (
     ProsodySettings,
 )
 from .proxy_env import sanitise_no_proxy
-from .urdu_client import URDU_TRANSCRIPT_FILE, UrduEngine, UrduEngineError
-from .voices import ENGLISH_VOICE_IDS, URDU_VOICE_ID
+from .urdu_client import UrduEngine, UrduEngineError
+from .voices import URDU_VOICE_ID, all_voices, is_english, is_urdu
 
 REPO_ID = "ResembleAI/chatterbox-turbo"
 REPO_ID_NANO = "ResembleAI/chatterbox-nano"
@@ -300,26 +300,26 @@ class EngineRegistry:
         self._ref_stat_cache[voice_id] = (stat.st_mtime_ns, stat.st_size)
         return path.is_file()
 
-    def urdu_transcript(self) -> str:
-        """What is said in the Urdu reference clip (OmniVoice needs it)."""
+    def urdu_transcript(self, voice_id: str = URDU_VOICE_ID) -> str:
+        """What is said in an Urdu voice's reference clip (OmniVoice needs it)."""
         try:
-            return (self.ref_dir / URDU_TRANSCRIPT_FILE).read_text(encoding="utf-8").strip()
+            return (self.ref_dir / f"{voice_id}.txt").read_text(encoding="utf-8").strip()
         except OSError:
             return ""
 
-    def urdu_ready(self) -> bool:
+    def urdu_ready(self, voice_id: str = URDU_VOICE_ID) -> bool:
         return (
             self.urdu.configured
-            and self.has_reference(URDU_VOICE_ID)
-            and bool(self.urdu_transcript())
+            and self.has_reference(voice_id)
+            and bool(self.urdu_transcript(voice_id))
             and self.urdu.state() == "loaded"
         )
 
     def status(self, voice_id: str) -> str:
         """'loaded' | 'unavailable' — as reported by GET /v1/voices."""
-        if voice_id == URDU_VOICE_ID:
-            return "loaded" if self.urdu_ready() else "unavailable"
-        if voice_id in ENGLISH_VOICE_IDS:
+        if is_urdu(voice_id):
+            return "loaded" if self.urdu_ready(voice_id) else "unavailable"
+        if is_english(voice_id):
             return "loaded" if (self._loaded and self.has_reference(voice_id)) else "unavailable"
         return "unavailable"
 
@@ -443,7 +443,7 @@ class EngineRegistry:
             self.load_english()
         if not SETTINGS.warmup_generate or not self._loaded or self._turbo is None:
             return
-        for voice_id in ENGLISH_VOICE_IDS:
+        for voice_id in [v.voice_id for v in all_voices() if is_english(v.voice_id)]:
             if self.has_reference(voice_id):
                 try:
                     ref_path = str(self.reference_path(voice_id))
@@ -457,10 +457,10 @@ class EngineRegistry:
 
     def ensure_loaded(self, voice_id: str) -> None:
         """Validate voice/reference and load the engine, or raise 503."""
-        if voice_id == URDU_VOICE_ID:
-            self._ensure_urdu()
+        if is_urdu(voice_id):
+            self._ensure_urdu(voice_id)
             return
-        if voice_id not in ENGLISH_VOICE_IDS:
+        if not is_english(voice_id):
             raise EngineUnavailable(voice_id, f"Unknown voice: {voice_id}")
         if not self.has_reference(voice_id):
             raise EngineUnavailable(
@@ -476,15 +476,14 @@ class EngineRegistry:
                 "Chatterbox Turbo failed to load. Check the server logs.",
             )
 
-    def _ensure_urdu(self) -> None:
-        voice_id = URDU_VOICE_ID
+    def _ensure_urdu(self, voice_id: str = URDU_VOICE_ID) -> None:
         if not self.urdu.configured:
             raise EngineUnavailable(
                 voice_id,
                 "The Urdu engine is not installed. Re-run the installer with --urdu "
                 "(docs/URDU-ENGINE.md). No fallback voice is used.",
             )
-        if not self.has_reference(voice_id) or not self.urdu_transcript():
+        if not self.has_reference(voice_id) or not self.urdu_transcript(voice_id):
             raise EngineUnavailable(
                 voice_id,
                 "No Urdu reference recording yet. Upload one (with what you say in it) "
@@ -497,11 +496,13 @@ class EngineRegistry:
                 f"The Urdu engine is {state.replace('_', ' ')}. Check the Health page.",
             )
 
-    def _synthesise_urdu(self, chunk: str) -> bytes:
+    def _synthesise_urdu(self, chunk: str, voice_id: str = URDU_VOICE_ID) -> bytes:
         try:
-            pcm, sample_rate = self.urdu.synthesize(chunk, self.urdu_transcript())
+            pcm, sample_rate = self.urdu.synthesize(
+                chunk, self.urdu_transcript(voice_id), ref_file=f"{voice_id}.wav"
+            )
         except UrduEngineError as exc:
-            raise EngineUnavailable(URDU_VOICE_ID, f"Urdu synthesis failed ({exc.code}).") from exc
+            raise EngineUnavailable(voice_id, f"Urdu synthesis failed ({exc.code}).") from exc
         if sample_rate != SAMPLE_RATE:
             # Never mislabel audio: the whole pipeline assumes SAMPLE_RATE.
             raise RuntimeError(f"Urdu engine returned {sample_rate} Hz, expected {SAMPLE_RATE}")
@@ -512,14 +513,14 @@ class EngineRegistry:
     def engine_label(self, voice_id: str) -> str:
         """The engine that serves THIS voice (audit P2: the telephony stream
         reported the English engine for Urdu requests)."""
-        if voice_id == URDU_VOICE_ID:
+        if is_urdu(voice_id):
             # The web UI reads "omnivoice" as "Urdu engine installed".
             return "omnivoice" if self.urdu.configured else "omnivoice-not-installed"
         return f"chatterbox-{self.engine_name}"
 
     def watermark_label(self, voice_id: str) -> str:
         """What is true about the marking of THIS voice's output."""
-        if voice_id == URDU_VOICE_ID:
+        if is_urdu(voice_id):
             # Measured after this change: PerTh-marked OmniVoice output scored
             # 1.0 as-is and through mu-law 8 kHz and MP3 (docs/BUILD-LOG.md).
             return "perth-preserved" if _perth_watermarker() is not None else "none"
@@ -539,10 +540,10 @@ class EngineRegistry:
         were NOT effective here, so nothing downstream can claim
         otherwise.
         """
-        if voice_id == URDU_VOICE_ID:
+        if is_urdu(voice_id):
             # Urdu: its own engine. Style presets are Chatterbox sampling
             # knobs and do not apply here.
-            return self._synthesise_urdu(chunk)
+            return self._synthesise_urdu(chunk, voice_id)
         assert self._turbo is not None  # guaranteed by _ensure_loaded
         ref = str(self.reference_path(voice_id))
         # norm_loudness=True is EXPLICIT here (it is the default, but
