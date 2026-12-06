@@ -143,6 +143,28 @@ Urdu is experimental and optional: install it with `bash install.sh --urdu`
 transcript** on the Voices page. Without the engine, while it loads, or
 without an Urdu recording, Urdu returns 503 `engine_unavailable`.
 
+## HTTPS on your network (needed for the Record page)
+
+Browsers give a web page the microphone only over `https://` (or on the
+server itself as `http://localhost`). With `--lan` the installer also starts
+a small HTTPS front (Caddy, `deploy/Caddyfile`) on port **3443** and prints
+the address, e.g. `https://192.168.110.43:3443/login`.
+
+The certificate is made by your server's own certificate authority, so the
+browser warns once ("Your connection is not private" / "not trusted").
+Either click Advanced → Proceed, or remove the warning for good by
+installing the authority's root certificate on each device:
+
+- The installer copies it to `data/xploclone-local-ca.crt` on the server.
+- Windows: double-click it → Install Certificate → Local Machine → "Trusted
+  Root Certification Authorities". Android/iPhone: install it as a CA
+  certificate in Settings → Security (iPhone: then enable full trust in
+  Settings → General → About → Certificate Trust Settings).
+- Only install it on your own devices: it can sign certificates for any name.
+
+If the server's IP address changes, re-run `bash install.sh --lan` so the
+certificate covers the new address.
+
 ## Updating
 
 ```bash
