@@ -2,6 +2,20 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Fix: HTTPS by IP failed with "tlsv1 alert internal error" (2026-12-07)
+
+Owner report: after installing the local CA on Windows, Chrome and Brave
+still failed on `https://192.168.110.79:3443`; on the VM, curl with the CA
+gave `tlsv1 alert internal error`. Cause: a visit by bare IP carries no
+server name (SNI), so Caddy picks the certificate by the address the
+connection arrived on — behind Docker's port mapping that is the
+container's own 172.x address, which has no certificate. The earlier test
+ran Caddy with host networking, where the address matched, and so missed
+it. Reproduced with Caddy on Docker's bridge network (same error), fixed
+with `default_sni` = the LAN IP (`XPLOCLONE_HTTPS_DEFAULT_SNI`, set by the
+installers from the default route), verified by IP and by name with the CA
+trusted. The site list now skips Docker's bridge addresses.
+
 ## Record page, member voices, Urdu on small VMs (2026-12-03..06, Claude Code)
 
 Owner requests: (1) Urdu took 25+ minutes on his VM; (2) "train the model by

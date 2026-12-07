@@ -436,11 +436,24 @@ if [ "$LAN" -eq 1 ]; then
   set_env_key XPLOCLONE_WEB_COOKIE_SECURE 0
   # HTTPS on port 3443 for the Record page (browsers allow the microphone
   # only over https): one site per IPv4 address of this machine.
+  # LAN addresses only: Docker's own bridges (docker0, br-*) are skipped.
+  LAN_IPS=""
+  if command -v ip >/dev/null 2>&1; then
+    LAN_IPS="$(ip -4 -o addr show scope global 2>/dev/null \
+      | awk '$2 !~ /^(docker|br-|veth|virbr)/ {split($4, a, "/"); print a[1]}')"
+  fi
+  [ -n "$LAN_IPS" ] || LAN_IPS="$(hostname -I 2>/dev/null)"
   HTTPS_SITES="https://localhost:3443"
-  for ip in $(hostname -I 2>/dev/null); do
+  for ip in $LAN_IPS; do
     case "$ip" in *:*|127.*) ;; *) HTTPS_SITES="$HTTPS_SITES, https://$ip:3443" ;; esac
   done
   set_env_key XPLOCLONE_HTTPS_SITES "$HTTPS_SITES"
+  # Browsers send no server name for a bare IP: Caddy then uses this one
+  # (owner report 2026-12-07: "tlsv1 alert internal error" without it).
+  # The address of the default route = the IP other PCs use.
+  MAIN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i < NF; i++) if ($i == "src") print $(i + 1)}')"
+  [ -n "$MAIN_IP" ] || MAIN_IP="$(echo "$LAN_IPS" | awk '{print $1}')"
+  set_env_key XPLOCLONE_HTTPS_DEFAULT_SNI "${MAIN_IP:-localhost}"
   log "--lan: the web UI will listen on all network interfaces (http :3000, https :3443). The API stays on 127.0.0.1."
 fi
 

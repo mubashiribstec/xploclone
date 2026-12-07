@@ -6,11 +6,18 @@
 # server's LAN address. Browsers show a warning once ("not trusted"); to
 # remove it, install the root certificate the installer copies to
 # data/xploclone-local-ca.crt on each device (docs/INSTALL.md).
+# Browsers (and curl) send NO server name when the address is a bare IP, so
+# Caddy cannot tell which certificate to use and aborts with "tlsv1 alert
+# internal error" (owner report 2026-12-07; Caddy behind Docker's port
+# mapping sees the container's own 172.x address, not the LAN IP).
+# default_sni names the certificate to use then: the server's LAN IP,
+# set by install.sh --lan in XPLOCLONE_HTTPS_DEFAULT_SNI.
 {
 	admin off
 	auto_https disable_redirects
 	skip_install_trust
 	local_certs
+	default_sni {$XPLOCLONE_HTTPS_DEFAULT_SNI:localhost}
 }
 
 {$XPLOCLONE_HTTPS_SITES:https://localhost:3443} {
