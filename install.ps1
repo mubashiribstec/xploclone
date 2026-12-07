@@ -209,6 +209,8 @@ if ($Lan) {
     foreach ($ip in $ips) { $sites += "https://$($ip):3443" }
   } catch { }
   Set-EnvKey "XPLOCLONE_HTTPS_SITES" ($sites -join ", ")
+  # Browsers send no server name for a bare IP: Caddy then uses this one.
+  Set-EnvKey "XPLOCLONE_HTTPS_DEFAULT_SNI" $(if ($sites.Count -gt 1) { $sites[1] -replace '^https://', '' -replace ':3443$', '' } else { "localhost" })
   Log "-Lan: the web UI will listen on all network interfaces (http :3000, https :3443). The API stays on 127.0.0.1."
 }
 New-Item -ItemType Directory -Force -Path api\reference | Out-Null

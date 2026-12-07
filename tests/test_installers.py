@@ -46,3 +46,15 @@ def test_docker_install_script_is_pinned_and_checksummed() -> None:
     assert "https://get.docker.com" not in body
     assert "docker/docker-install/$DOCKER_INSTALL_COMMIT/install.sh" in body
     assert body.index('!= "$DOCKER_INSTALL_SHA256"') < body.index('sh "$script"')
+
+
+def test_https_front_has_a_certificate_for_bare_ip_visits() -> None:
+    # Owner report 2026-12-07: "tlsv1 alert internal error" on
+    # https://<lan-ip>:3443 — browsers send no server name for an IP, and
+    # behind Docker's port mapping Caddy could not pick a certificate.
+    caddyfile = (ROOT / "deploy" / "Caddyfile").read_text()
+    assert "default_sni {$XPLOCLONE_HTTPS_DEFAULT_SNI:localhost}" in caddyfile
+    compose = (ROOT / "docker-compose.yml").read_text()
+    assert "XPLOCLONE_HTTPS_DEFAULT_SNI: ${XPLOCLONE_HTTPS_DEFAULT_SNI:-localhost}" in compose
+    assert 'set_env_key XPLOCLONE_HTTPS_DEFAULT_SNI "${MAIN_IP:-localhost}"' in SH
+    assert '"XPLOCLONE_HTTPS_DEFAULT_SNI"' in PS1

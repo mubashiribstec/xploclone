@@ -93,6 +93,9 @@ services:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
     environment:
       XPLOCLONE_HTTPS_SITES: ${XPLOCLONE_HTTPS_SITES:-https://localhost:3443}
+      # The certificate for visits by bare IP (browsers send no server name
+      # then): the LAN IP, set by install.sh --lan. See deploy/Caddyfile.
+      XPLOCLONE_HTTPS_DEFAULT_SNI: ${XPLOCLONE_HTTPS_DEFAULT_SNI:-localhost}
       XPLOCLONE_WEB_UPSTREAM: web:3000
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
