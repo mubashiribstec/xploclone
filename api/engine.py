@@ -45,6 +45,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import cancel_hooks
 from .audio import SAMPLE_RATE, float_samples_to_pcm16
 from .config import SETTINGS
 from .logging_config import logger
@@ -123,11 +124,19 @@ def _set_torch_threads() -> None:
 #: Set by the HTTP handler to an Event that fires when the client has gone
 #: (2026-12-02). asyncio.to_thread copies context vars into the worker thread,
 #: so synthesize_stream can stop between chunks instead of finishing work
-#: nobody will receive while holding the single synthesis slot. The chunk in
-#: progress still finishes (an engine call cannot be interrupted).
+#: nobody will receive while holding the single synthesis slot. Since
+#: 2026-12-07 it is also checked INSIDE the model call (api/cancel_hooks.py),
+#: so a cancelled chunk stops within about one transformer layer.
 SYNTHESIS_CANCEL: ContextVar[threading.Event | None] = ContextVar(
     "xploclone_synthesis_cancel", default=None
 )
+#: The job this synthesis belongs to (api/jobs.py); sent to the Urdu service
+#: so it can be cancelled and report progress there too.
+CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("xploclone_job_id", default=None)
+#: Called after each chunk: (index, chunk_text, pcm16, seconds).
+CHUNK_DONE: ContextVar[Any] = ContextVar("xploclone_chunk_done", default=None)
+#: Called once the engine is loaded and generation starts (job stage).
+ON_LOADED: ContextVar[Any] = ContextVar("xploclone_on_loaded", default=None)
 
 
 # ── Watermark labels, per engine (audit P0-1, 2026-12-03) ──────────────────
@@ -176,7 +185,7 @@ def mark_pcm16(pcm16: bytes, sample_rate: int) -> bytes | None:
 
 
 class SynthesisCancelled(Exception):
-    """The client went away; the remaining chunks were not synthesised."""
+    """The job was cancelled (user, timeout, or the client went away)."""
 
 
 class EngineUnavailable(Exception):
@@ -227,6 +236,7 @@ class EngineRegistry:
     # Full commit SHA of the weights actually loaded, or None if the
     # engine has not loaded. Must equal ``revision`` when loaded (M3).
     resolved_revision: str | None = None
+    load_seconds: float | None = None
     # Reference-clip stat cache: (voice_id -> (mtime_ns, size)). The
     # reference audio is re-encoded by generate() on every chunk (the
     # 0.1.7 API takes audio_prompt_path per call and exposes no
@@ -400,6 +410,7 @@ class EngineRegistry:
             logger.error("engine load failed", extra={"fields": {"error": self._load_error}})
             return
         _set_torch_threads()
+        load_started = time.monotonic()
         try:
             ckpt_dir = self._download_checkpoint()
             # snapshot_download returns .../snapshots/<commit-sha>/ — the
@@ -410,9 +421,23 @@ class EngineRegistry:
                     f"downloaded {ckpt_dir.name}"
                 )
             self._turbo = self._load_turbo(ckpt_dir)
+            # Cancel/progress hooks on every transformer layer (2026-12-07).
+            hooked = cancel_hooks.install(cancel_hooks.roots_of(self._turbo))
             self.resolved_revision = ckpt_dir.name
             self._load_error = None
             self._loaded = True
+            self.load_seconds = round(time.monotonic() - load_started, 1)
+            logger.info(
+                "model loaded",
+                extra={
+                    "fields": {
+                        "engine": f"chatterbox-{self.engine_name}",
+                        "revision": ckpt_dir.name,
+                        "seconds": self.load_seconds,
+                        "cancel_hooks": hooked,
+                    }
+                },
+            )
         except Exception as exc:  # noqa: BLE001 — record, do not crash startup
             # Log the full error server-side; clients get only a generic
             # message (m9) — never leak paths / repo / network details.
@@ -499,9 +524,14 @@ class EngineRegistry:
     def _synthesise_urdu(self, chunk: str, voice_id: str = URDU_VOICE_ID) -> bytes:
         try:
             pcm, sample_rate = self.urdu.synthesize(
-                chunk, self.urdu_transcript(voice_id), ref_file=f"{voice_id}.wav"
+                chunk,
+                self.urdu_transcript(voice_id),
+                ref_file=f"{voice_id}.wav",
+                job_id=CURRENT_JOB_ID.get(),
             )
         except UrduEngineError as exc:
+            if exc.code == "cancelled":
+                raise SynthesisCancelled(voice_id) from exc
             raise EngineUnavailable(voice_id, f"Urdu synthesis failed ({exc.code}).") from exc
         if sample_rate != SAMPLE_RATE:
             # Never mislabel audio: the whole pipeline assumes SAMPLE_RATE.
@@ -554,7 +584,19 @@ class EngineRegistry:
         # (fixed 2026-10-31). Do not "simplify" this to
         # norm_loudness=False: loudness normalisation is part of the
         # voice conditioning, and the wrapper keeps it working.
-        wav = self._turbo.generate(
+        try:
+            with cancel_hooks.watching(SYNTHESIS_CANCEL.get()):
+                wav = self._generate_english(chunk, ref, prosody)
+        except cancel_hooks.CancelledInModel as exc:
+            raise SynthesisCancelled(voice_id) from exc
+        arr = wav.squeeze(0).detach().cpu().numpy()
+        # Clip before casting (m11): a raw (arr * 32767).astype(int16)
+        # wraps on samples > ±1.0 and produces clicks.
+        return float_samples_to_pcm16(arr.tolist())
+
+    def _generate_english(self, chunk: str, ref: str, prosody: ProsodySettings) -> Any:
+        assert self._turbo is not None
+        return self._turbo.generate(
             chunk,
             audio_prompt_path=ref,
             exaggeration=prosody.exaggeration,
@@ -565,10 +607,6 @@ class EngineRegistry:
             repetition_penalty=prosody.repetition_penalty,
             norm_loudness=True,
         )
-        arr = wav.squeeze(0).detach().cpu().numpy()
-        # Clip before casting (m11): a raw (arr * 32767).astype(int16)
-        # wraps on samples > ±1.0 and produces clicks.
-        return float_samples_to_pcm16(arr.tolist())
 
     def synthesize_one(
         self, voice_id: str, chunk: str, prosody: ProsodySettings = DEFAULT_PROSODY
@@ -595,10 +633,15 @@ class EngineRegistry:
         """
         self.ensure_loaded(voice_id)
         cancel = SYNTHESIS_CANCEL.get()
-        for chunk in chunks:
+        on_done = CHUNK_DONE.get()
+        for index, chunk in enumerate(chunks):
             if cancel is not None and cancel.is_set():
                 raise SynthesisCancelled(voice_id)
-            yield self._synthesise_one(voice_id, chunk, prosody)
+            started = time.monotonic()
+            pcm = self._synthesise_one(voice_id, chunk, prosody)
+            if on_done is not None:
+                on_done(index, chunk, pcm, time.monotonic() - started)
+            yield pcm
 
     def synthesize(
         self,
@@ -608,6 +651,9 @@ class EngineRegistry:
     ) -> SynthesisResult:
         """Synthesise chunked text in one voice. Returns concatenated PCM16."""
         self.ensure_loaded(voice_id)
+        loaded = ON_LOADED.get()
+        if loaded is not None:
+            loaded()
         started = time.monotonic()
         pcm_parts = list(self.synthesize_stream(voice_id, chunks, prosody))
         latency_ms = (time.monotonic() - started) * 1000.0

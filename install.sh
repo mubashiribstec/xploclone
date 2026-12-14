@@ -185,7 +185,8 @@ if [ -r /proc/cpuinfo ]; then
     log "CPU vector instructions: AVX2 available"
   else
     HAS_AVX2=0
-    warn "The CPU does not show AVX2. On ESXi this usually means EVC mode or the VM's CPU compatibility hides it. Measured (2 vCPUs, 2026-12-03): Urdu is 3.6-3.8x slower without AVX2. Fix: set the VM's EVC mode to the host CPU generation (Haswell or newer) or disable EVC for this VM, then reboot the VM."
+    CPU_MODEL="$(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2- | sed 's/^ *//')"
+    warn "The CPU does not show AVX2 (${CPU_MODEL:-unknown CPU}). Measured (2 vCPUs, 2026-12-03): Urdu is 3.6-3.8x slower without it. If the HOST CPU is Haswell (2013) or newer, ESXi's EVC mode may be hiding it: raise the VM's EVC mode or turn EVC off for this VM, then reboot. If the host CPU is older (e.g. a Xeon W3680 / Westmere), it has no AVX at all and no setting can add it - only newer hardware (or a GPU) helps."
   fi
 fi
 
@@ -374,7 +375,6 @@ XPLOCLONE_CHATTERBOX_REVISION=$TURBO_REVISION
 XPLOCLONE_CHATTERBOX_NANO_REVISION=$NANO_REVISION
 XPLOCLONE_RATE_LIMIT_PER_MIN=60
 XPLOCLONE_QUEUE_MAX=10
-XPLOCLONE_REQUEST_TIMEOUT_S=30
 XPLOCLONE_MAX_CHARS=5000
 XPLOCLONE_API_URL=http://localhost:8000
 XPLOCLONE_WEB_PASSWORD_HASH=$WEB_PASSWORD_HASH

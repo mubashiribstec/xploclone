@@ -33,6 +33,10 @@ services:
       XPLOCLONE_REF_DIR: /app/api/reference
       # Library of generated audio (Library page): kept across restarts.
       XPLOCLONE_LIBRARY_DIR: /app/data/library
+      # Logs page (2026-12-07): each service writes JSON lines to its own
+      # volume; the API reads the others read-only. No Docker socket.
+      XPLOCLONE_LOG_DIR: /app/logs
+      XPLOCLONE_LOG_DIRS: urdu=/logs-urdu,web=/logs-web
     volumes:
       # Reference recordings (git-ignored host folder). Read-write since
       # 2026-12-02 (the old read-only mount is gone): the owner can upload a recording of
@@ -40,6 +44,9 @@ services:
       # folder to the container's user (uid 10001).
       - ./api/reference:/app/api/reference
       - xploclone-library:/app/data/library
+      - xploclone-logs-api:/app/logs
+      - xploclone-logs-urdu:/logs-urdu:ro
+      - xploclone-logs-web:/logs-web:ro
     ports:
       - "127.0.0.1:8000:8000"
     deploy:
@@ -72,6 +79,9 @@ services:
       # "0" only for plain-http LAN access (install.sh --lan); see
       # web/app/api/auth/login/route.ts.
       XPLOCLONE_WEB_COOKIE_SECURE: ${XPLOCLONE_WEB_COOKIE_SECURE:-1}
+      XPLOCLONE_WEB_LOG_DIR: /app/logs
+    volumes:
+      - xploclone-logs-web:/app/logs
     ports:
       # 127.0.0.1 by default (M1). install.sh --lan sets
       # XPLOCLONE_WEB_BIND=0.0.0.0 in .env so other machines on the LAN
@@ -123,10 +133,20 @@ services:
       XPLOCLONE_URDU_THREADS: ${XPLOCLONE_URDU_THREADS:-0}
       # Shared secret with the API (the API reads it from .env).
       XPLOCLONE_URDU_TOKEN: ${XPLOCLONE_URDU_TOKEN:-}
+      XPLOCLONE_LOG_DIR: /app/logs
     volumes:
       # Read-only: the Urdu reference clip the owner uploads (Voices page).
       - ./api/reference:/ref:ro
       - xploclone-urdu-hf-cache:/app/.cache/huggingface
+      - xploclone-logs-urdu:/app/logs
+    # One worker process (Dockerfile.urdu: --workers 1), one generation at a
+    # time; it uses every CPU core through its compute threads. The memory
+    # cap keeps one runaway job from pushing the host into swap and starving
+    # the API and web (measured peak 5.9 GB with a 14 s reference clip,
+    # 2 vCPUs, 2026-12-03). Tuned for the owner's VM "crm" (2 vCPU, 11.7 GB
+    # RAM, Xeon W3680 without AVX, no GPU). Over the cap the job fails with a
+    # clear error and Docker restarts the engine.
+    mem_limit: ${XPLOCLONE_URDU_MEM_LIMIT:-9g}
     restart: unless-stopped
 
 volumes:
@@ -134,3 +154,7 @@ volumes:
   xploclone-library:
   # Caddy's local CA + certificates: kept, so devices trust it once.
   xploclone-caddy:
+  # Logs page: one folder per service (JSON lines, 7 days kept).
+  xploclone-logs-api:
+  xploclone-logs-urdu:
+  xploclone-logs-web:
