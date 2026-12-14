@@ -29,6 +29,7 @@ class FakeQwen:
         self.calls: list[tuple[str, str, str | None]] = []
         self.cancelled: list[str] = []
         self.fail_with: str | None = None
+        self.fail_load: str | None = None
         self.last_health: dict[str, object] = {}
 
     @property
@@ -46,6 +47,12 @@ class FakeQwen:
             raise UrduEngineError(self.fail_with, "nope")
         self.calls.append((text, ref_file, job_id))
         return sine_pcm16(0.2), 24000
+
+    def load(self) -> None:
+        self.loads = getattr(self, "loads", 0) + 1
+        if self.fail_load:
+            raise UrduEngineError(self.fail_load, "only 7.2 GB free, needs 8.0 GB")
+        self._state = "loaded"
 
     def cancel(self, job_id: str) -> bool:
         self.cancelled.append(job_id)
@@ -259,3 +266,24 @@ def test_engine_table_revisions_match_the_services() -> None:
 
     assert engines.ENGINES[QWEN].revision == qwen_server.REVISION
     assert engines.ENGINES["omnivoice"].revision == urdu_server.REVISION
+
+
+def test_qwen_loads_before_the_first_sentence(qwen) -> None:
+    """The load (and first download) is the job's "loading" stage, not
+    decoding time the sentence watchdog counts (audit 2026-12-14)."""
+    r = _tts(qwen.client, engine=QWEN)
+    assert r.status_code == 200, r.text
+    assert qwen.fake.loads == 1
+    _tts(qwen.client, engine=QWEN, text="Another one.")
+    assert qwen.fake.loads == 1  # loaded: not again
+
+
+def test_qwen_refusing_to_load_is_a_clear_503_and_english_stays_ready(qwen) -> None:
+    qwen.fake.fail_load = "not_enough_memory"
+    r = _tts(qwen.client, engine=QWEN)
+    assert r.status_code == 503
+    assert "not_enough_memory" in r.text and "7.2 GB" in r.text
+    assert qwen.chatterbox == []
+    # A failure of the optional engine does not mark English as not ready.
+    health = qwen.client.get("/health").json()
+    assert "failed" not in health["readiness"]["en"]["reason"].lower()

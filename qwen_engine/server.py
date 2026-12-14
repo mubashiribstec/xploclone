@@ -25,6 +25,7 @@ Endpoints (all but /health need the shared token):
 - POST /synthesize             {"text", "ref_file", "job_id"?} -> PCM16 at X-Sample-Rate
 - GET  /jobs/{id}              progress (an ESTIMATE: Qwen does not know the length ahead)
 - POST /jobs/{id}/cancel       stop inside the model
+- POST /load                   load now (the API calls it before a job: "loading" stage)
 - POST /admin/unload           free the RAM now
 - POST /admin/restart          exit; Docker starts the same container again
 """
@@ -124,6 +125,7 @@ class _State:
         self.jobs: dict[str, _Job] = {}
         self.jobs_lock = threading.Lock()
         self.current_job: str | None = None
+        self.base_rss_gb = 0.0  # this process before any model (set at startup)
 
 
 S = _State()
@@ -137,6 +139,38 @@ def _read_int(path: str) -> int | None:
     return None if raw == "max" else int(raw)
 
 
+def _stat(path: str, key: str) -> int:
+    try:
+        for line in Path(path).read_text().splitlines():
+            name, _, value = line.partition(" ")
+            if name == key:
+                return int(value)
+    except (OSError, ValueError):
+        pass
+    return 0
+
+
+def _cgroup_room_gb() -> float | None:
+    """Room left under the container's memory limit, not counting the page
+    cache the kernel can drop (inactive files — e.g. the 4.3 GB of weights
+    just read; Docker's own "usage" does the same). cgroup v2, then v1."""
+    v2, v1 = "/sys/fs/cgroup/", "/sys/fs/cgroup/memory/"
+    for limit_p, used_p, stat_p, key in (
+        (v2 + "memory.max", v2 + "memory.current", v2 + "memory.stat", "inactive_file"),
+        (
+            v1 + "memory.limit_in_bytes",
+            v1 + "memory.usage_in_bytes",
+            v1 + "memory.stat",
+            "total_inactive_file",
+        ),
+    ):
+        limit, used = _read_int(limit_p), _read_int(used_p)
+        if limit is None or used is None or limit >= 1 << 60:  # unlimited
+            continue
+        return (limit - max(0, used - _stat(stat_p, key))) / 1024**3
+    return None
+
+
 def free_gb() -> float | None:
     """Memory this container can still use: the smaller of the host's
     MemAvailable and the room left under the container's memory limit."""
@@ -147,12 +181,28 @@ def free_gb() -> float | None:
                 avail = int(line.split()[1]) / 1024 / 1024
     except OSError:
         pass
-    limit = _read_int("/sys/fs/cgroup/memory.max")
-    used = _read_int("/sys/fs/cgroup/memory.current")
-    if limit is not None and used is not None:
-        room = (limit - used) / 1024**3
+    room = _cgroup_room_gb()
+    if room is not None:
         avail = room if avail is None else min(avail, room)
     return None if avail is None else round(avail, 2)
+
+
+def _reusable_gb() -> float:
+    """Memory this process still holds from an unloaded model: freed by
+    Python, not yet returned to the system, and reused by the next load
+    (measured 2026-12-14: 3.0 GB held after an unload)."""
+    rss = _rss_gb()
+    return max(0.0, (rss or 0.0) - S.base_rss_gb) if S.base_rss_gb else 0.0
+
+
+def _trim() -> None:
+    """Give freed heap back to the system (glibc), so the host sees it free."""
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
 
 
 def _rss_gb() -> float | None:
@@ -200,6 +250,8 @@ def ensure_loaded(job: _Job | None = None) -> None:
         if S.state == "loaded" and S.model is not None:
             return
         free = free_gb()
+        if free is not None:
+            free = round(free + _reusable_gb(), 2)
         if free is not None and free < MIN_FREE_GB:
             S.state, S.error = "not_loaded", f"only {free} GB free, needs {MIN_FREE_GB} GB"
             _log("load refused", logging.WARNING, engine="qwen3-tts", free_gb=free)
@@ -241,6 +293,7 @@ def unload(reason: str) -> bool:
         S.prompts = {}
         S.state = "not_loaded"
         gc.collect()
+        _trim()
         _log("model unloaded", engine="qwen3-tts", reason=reason, rss_gb=_rss_gb())
         return True
 
@@ -259,6 +312,7 @@ def _idle_loop() -> None:
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    S.base_rss_gb = _rss_gb() or 0.0
     threading.Thread(target=_idle_loop, daemon=True).start()
     _log("started", engine="qwen3-tts", free_gb=free_gb(), min_free_gb=MIN_FREE_GB)
     yield
@@ -439,8 +493,29 @@ def job_cancel(job_id: str, authorization: str = Header(default="")) -> dict[str
         raise HTTPException(400, detail={"code": "bad_job_id", "message": "Bad job id."})
     job = _job(job_id)
     job.cancel.set()
+    if job.state == "waiting" and job.finished is None:
+        job.finished = time.monotonic()  # prunable even if it never arrives
     _log("job cancel requested", job_id=job_id, state=job.state)
     return job.public()
+
+
+@app.post("/load")
+def load(authorization: str = Header(default="")) -> dict[str, object]:
+    """Load the model now (the API calls this before a Qwen job, so the job
+    shows "loading" — not decoding time — while it downloads / loads)."""
+    _check_token(authorization)
+    try:
+        ensure_loaded()
+    except NotEnoughMemory as exc:
+        raise HTTPException(
+            503, detail={"code": "not_enough_memory", "message": str(exc)}
+        ) from None
+    except Exception:
+        raise HTTPException(
+            503, detail={"code": "engine_failed", "message": S.error or "load failed"}
+        ) from None
+    S.last_used = time.monotonic()
+    return {"engine_state": S.state, "loaded_in_s": S.loaded_in_s}
 
 
 @app.post("/admin/unload")

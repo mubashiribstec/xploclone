@@ -19,7 +19,6 @@ Flow (Voices page → "From a call recording"):
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -53,10 +52,13 @@ def _dir(ref_dir: Path, voice_id: str) -> Path:
     return Path(ref_dir) / voice_id / "call-candidates"
 
 
-def _decode(ffmpeg: str, src: Path, dest: Path, sr: int) -> None:
+def _decode(ffmpeg: str, src: Path, dest: Path, sr: int, channels: int = 2) -> None:
+    # -t: never decode more than the limit (+1 s, to detect "too long"), so a
+    # many-hour file cannot fill the disk before it is refused.
     result = subprocess.run(
         [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), "-vn",
-         "-ac", "2", "-ar", str(sr), "-sample_fmt", "s16", "-f", "wav", str(dest)],
+         "-t", str(int(MAX_CALL_SECONDS) + 1),
+         "-ac", str(channels), "-ar", str(sr), "-sample_fmt", "s16", "-f", "wav", str(dest)],
         capture_output=True, timeout=FFMPEG_TIMEOUT_S * 4, check=False,
     )  # fmt: skip
     if result.returncode != 0 or not dest.is_file() or dest.stat().st_size <= 44:
@@ -70,9 +72,18 @@ def _read_stereo(path: Path) -> np.ndarray:
     return x.reshape(-1, ch) if ch > 1 else x
 
 
-def _channel(x: np.ndarray, which: str) -> np.ndarray:
-    if x.ndim == 1:
+def _read_segment(path: Path, start_s: float, end_s: float, which: str) -> np.ndarray:
+    """One stretch of the 48 kHz call, one channel — read from the file, so an
+    hour-long call is never held in memory at full rate (audit 2026-12-14)."""
+    with wave.open(str(path), "rb") as w:
+        sr, ch = w.getframerate(), w.getnchannels()
+        start = max(0, int(start_s * sr))
+        w.setpos(min(start, w.getnframes()))
+        raw = w.readframes(max(0, int(end_s * sr) - start))
+    x = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768
+    if ch == 1:
         return x
+    x = x.reshape(-1, ch)
     if which == "left":
         return x[:, 0]
     if which == "right":
@@ -130,16 +141,17 @@ def process_call(
         seconds = len(x16) / ce.SR
         if seconds > MAX_CALL_SECONDS:
             raise UploadRejected(400, "too_long", "Calls up to 60 minutes are accepted.")
-        enrol_audio, enrol_sr = read_wav(enrol_path)
-        if enrol_sr != ce.SR:
-            idx = np.linspace(0, len(enrol_audio) - 1, int(len(enrol_audio) * ce.SR / enrol_sr))
-            enrol_audio = np.interp(idx, np.arange(len(enrol_audio)), enrol_audio)
+        # The enrolment goes through the same ffmpeg resampling as the call
+        # (proper filtering; a plain interpolation aliased 8-24 kHz into it).
+        enrol_lo = Path(tmp) / "enrol.wav"
+        _decode(ffmpeg, enrol_path, enrol_lo, ce.SR, channels=1)
+        enrol_audio, _ = read_wav(enrol_lo)
         enrol = enrol_fn(np.asarray(enrol_audio, dtype=np.float32))
         # Identical channels (a mono call stored as stereo) count as mono.
         if x16.ndim == 2 and np.allclose(x16[:, 0], x16[:, 1], atol=1e-4):
             x16 = x16[:, 0]
         result = ce.extract(x16, embed, enrol)
-        x48 = _channel(_read_stereo(hi), result.channel)
+        del x16
         groups = sorted(
             _group(result.segments),
             key=lambda g: -float(np.mean([s.similarity for s in g])),
@@ -155,7 +167,7 @@ def process_call(
             for seg in group:
                 if parts:
                     parts.append(gap)
-                parts.append(x48[int(seg.start_s * OUT_SR) : int(seg.end_s * OUT_SR)])
+                parts.append(_read_segment(hi, seg.start_s, seg.end_s, result.channel))
             audio = np.concatenate(parts)
             cid = uuid.uuid4().hex[:12]
             write_wav(out / f"{cid}.wav", audio, OUT_SR)
@@ -166,7 +178,8 @@ def process_call(
                 "to_s": group[-1].end_s,
                 "similarity": round(float(np.mean([s.similarity for s in group])), 3),
                 "created": time.time(),
-                "source": os.path.basename(filename)[:80] if filename else "call recording",
+                # No file name: it can name the other person (audit 2026-12-14).
+                "source": "call recording",
             }
             (out / f"{cid}.json").write_text(json.dumps(meta), encoding="utf-8")
             made.append(meta)

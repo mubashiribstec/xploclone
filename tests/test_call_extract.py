@@ -270,3 +270,25 @@ def test_call_flow_end_to_end(api) -> None:
     # Nothing of the call itself is on disk: only reference, clips and candidates.
     for p in ref.rglob("*"):
         assert "call" not in p.name or p.is_dir()
+
+
+@needs_ffmpeg
+def test_too_long_call_is_refused_without_decoding_it_all(tmp_path: Path, monkeypatch) -> None:
+    _with_reference(tmp_path)
+    monkeypatch.setattr(cc, "MAX_CALL_SECONDS", 20.0)
+    x, _ = _call()  # ~60 s
+    with pytest.raises(UploadRejected) as exc:
+        cc.process_call(tmp_path, "mubashir-en-us", _wav_bytes(x), (_embed, _enrol))
+    assert exc.value.code == "too_long"
+
+
+@needs_ffmpeg
+def test_candidate_metadata_has_no_file_name(tmp_path: Path) -> None:
+    _with_reference(tmp_path)
+    x, _ = _call()
+    out = cc.process_call(
+        tmp_path, "mubashir-en-us", _wav_bytes(x), (_embed, _enrol), "call with Sara.m4a"
+    )
+    assert out["candidates"]
+    stored = (tmp_path / "mubashir-en-us" / "call-candidates").glob("*.json")
+    assert all("Sara" not in p.read_text() for p in stored)

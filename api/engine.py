@@ -557,6 +557,13 @@ class EngineRegistry:
             raise EngineUnavailable(
                 voice_id, f"The Qwen3-TTS engine is {state.replace('_', ' ')}. See Health."
             )
+        if self.qwen.state(max_age_s=0.0) != "loaded":
+            try:
+                self.qwen.load()  # job stage stays "loading" meanwhile
+            except UrduEngineError as exc:
+                raise EngineUnavailable(
+                    voice_id, f"Qwen3-TTS could not load ({exc.code}): {exc.message}"
+                ) from exc
 
     def _synthesise_qwen(self, chunk: str, voice_id: str) -> bytes:
         try:

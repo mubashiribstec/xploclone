@@ -367,6 +367,8 @@ def job_cancel(job_id: str, authorization: str = Header(default="")) -> dict[str
         raise HTTPException(400, detail={"code": "bad_job_id", "message": "Bad job id."})
     job = _job(job_id)
     job.cancel.set()
+    if job.state == "waiting" and job.finished is None:
+        job.finished = time.monotonic()  # prunable even if it never arrives
     _log("job cancel requested", job_id=job_id, state=job.state)
     return job.public()
 
