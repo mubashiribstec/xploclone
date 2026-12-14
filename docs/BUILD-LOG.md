@@ -2,6 +2,49 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Step 3b — your voice from a call recording (2026-12-14, Claude Code)
+
+Head before this entry: `f6a38dc` (main, after PR #6). Host: build sandbox
+(Docker, 4 cores).
+
+**Decision:** no pyannote for now.
+- Its models are gated (they need the owner's HF token and accepting its
+  terms).
+- Instead the method verifies against the voice's existing recording, using
+  the English engine's own voice encoder (Chatterbox `ve.safetensors`, MIT).
+  No new model, no new licence.
+- Details and limits: `docs/DIARISATION.md`.
+
+**Spike:** LibriSpeech dev-clean, CC-BY-4.0.
+- Speakers 84 (F), 174 (M) and 251 (M): 4 owner/other pairs × 2 calls × clean
+  / 8 kHz μ-law / stereo.
+- Final settings:
+  - **precision** worst 0.979, mean 0.998;
+  - **recall** clean 0.67, phone 0.40, stereo 0.67.
+- 18-point settings sweep recorded.
+- About 1 s per 100 s of call on 2 CPUs with AVX2 off.
+- Bug found: the speech detector failed on calls that are nearly all speech.
+  Fixed: the threshold is capped 20 dB under the loud end.
+
+**Real path** (API + web images, Chromium):
+- Voices → English (British) → From a call recording. Setup:
+  - enrolment: 14 s of speaker 174;
+  - call: a 93.8 s phone-quality `.m4a` of 174 + 251, 47.4 s of it 174.
+- The button stays disabled until both boxes are ticked.
+- **31.9 s found → 2 candidates in 11.2 s.**
+- "Add as a recording" added a scored clip (quality 53.3); the active voice
+  did not change (ND-P1).
+- Afterwards no copy of the call is left: no temp files, only the reference,
+  the recordings and the candidate not yet added.
+- The log line holds numbers only.
+
+**Checks:** pytest (16 new tests: extraction with a pitch-based fake encoder,
+both consents required, owner-only, needs a recording, end-to-end endpoints,
+no call audio on disk), ruff, mypy, web `tsc` / `next build`.
+
+Not done: a real phone call of the owner (needs one where the other person
+agreed), Urdu calls, noise, more than two speakers.
+
 ## Improvement plan 7 Dec — Steps 2 and 3 on the real path (2026-12-14, Claude Code)
 
 Branch `claude/xploclone-improvement-dec-2026`, head before this entry
