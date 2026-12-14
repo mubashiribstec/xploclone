@@ -192,4 +192,47 @@ def test_free_gb_uses_the_container_limit(monkeypatch, tmp_path) -> None:
         return limits[path] * 1024**3 if path in limits else None
 
     monkeypatch.setattr(server, "_read_int", fake_read_int)
+    # The host's own memory.stat must not leak in (it did on the CI runner).
+    monkeypatch.setattr(server, "_stat", lambda path, key: 0)
     assert server.free_gb() <= 3.0
+
+
+def test_page_cache_is_not_counted_as_used(monkeypatch) -> None:
+    """The 4.3 GB of weights just read sit in the page cache, charged to the
+    container; the kernel drops them on demand, so they are room, not use."""
+    limits = {"/sys/fs/cgroup/memory.max": 10, "/sys/fs/cgroup/memory.current": 7}
+    monkeypatch.setattr(server, "_read_int", lambda p: limits[p] * 1024**3 if p in limits else None)
+    monkeypatch.setattr(server, "_stat", lambda p, k: 4 * 1024**3 if k == "inactive_file" else 0)
+    assert server._cgroup_room_gb() == 7.0  # 10 - (7 - 4)
+
+
+def test_reload_after_unload_is_not_refused(srv, monkeypatch) -> None:
+    """Measured 2026-12-14: after an unload the process still held 3.0 GB
+    (freed, not returned), the host showed 7.2 GB free and the guard (8 GB)
+    refused to load again. Memory the process holds counts as reusable."""
+    client, loads, _ = srv
+    monkeypatch.setattr(server.S, "base_rss_gb", 0.1)
+    monkeypatch.setattr(server, "_rss_gb", lambda: 3.1)  # 3.0 GB held after unload
+    monkeypatch.setattr(server, "free_gb", lambda: 7.2)
+    assert client.post("/synthesize", json=_req(), headers=AUTH).status_code == 200
+    assert len(loads) == 1
+
+
+def test_load_endpoint(srv, monkeypatch) -> None:
+    client, loads, _ = srv
+    assert client.post("/load").status_code == 401
+    r = client.post("/load", headers=AUTH)
+    assert r.status_code == 200 and r.json()["engine_state"] == "loaded"
+    assert len(loads) == 1
+    monkeypatch.setattr(server, "free_gb", lambda: 1.0)
+    client.post("/admin/unload", headers=AUTH)
+    r = client.post("/load", headers=AUTH)
+    assert r.status_code == 503
+    assert r.json()["detail"]["code"] == "not_enough_memory"
+
+
+def test_cancel_before_arrival_is_prunable(srv) -> None:
+    client, _, _ = srv
+    client.post("/jobs/00000000aaaa/cancel", headers=AUTH)
+    job = server.S.jobs["00000000aaaa"]
+    assert job.cancel.is_set() and job.finished is not None

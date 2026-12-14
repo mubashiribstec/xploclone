@@ -371,3 +371,31 @@ def test_open_request_keeps_job_watched(monkeypatch) -> None:  # type: ignore[no
     seen, cancelled = asyncio.run(run())
     assert time.monotonic() - seen < 0.2  # touched while connected
     assert not cancelled  # a watched job is not cancelled on disconnect
+
+
+def test_job_timeout_counts_from_leaving_the_queue_and_scales(monkeypatch) -> None:
+    """Audit 2026-12-14: queue waiting does not count against the whole-job
+    cap, and a long text at this host's normal speed is not a timeout."""
+    import api.jobs as jobs_mod
+
+    monkeypatch.setattr(
+        jobs_mod,
+        "SETTINGS",
+        types.SimpleNamespace(**{**vars(jobs_mod.SETTINGS), "job_timeout_s": 100}),
+    )
+    store = JobStore()
+    waiting = store.create(None, "admin", "v", "eng", [10], watched=False)
+    waiting.created -= 10_000  # waited a long time in the queue
+    assert store.check_once() == []  # still queued: not a job timeout
+    store.set_stage(waiting, "loading")
+    assert store.check_once() == []  # just left the queue
+    waiting.run_since = time.time() - 101
+    assert (waiting.job_id, "job_timeout") in store.check_once()
+
+    # Measured 10 s per character: a 1,000-character text may run ~3x that.
+    long = store.create(None, "admin", "v", "slow", [1000], watched=False)
+    store.speed.observe("slow", 100.0, 10)
+    assert store.job_timeout_s(long) == 30_000.0
+    store.set_stage(long, "loading")
+    long.run_since = time.time() - 5_000
+    assert all(jid != long.job_id for jid, _ in store.check_once())

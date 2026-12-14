@@ -240,6 +240,11 @@ LANG_RESULTS: dict[str, dict[str, dict[str, object]]] = {"en": {}, "ur": {}}
 
 
 def _record_language_result(voice_id: str, ok: bool, code: str | None = None) -> None:
+    # Readiness is about the language's DEFAULT engine: a job on an optional
+    # engine the owner picked (e.g. Qwen refusing for lack of memory) must
+    # not mark English as not ready (audit 2026-12-14).
+    if ENGINE_CHOICE.get() is not None:
+        return
     lang = "ur" if is_urdu(voice_id) else "en"
     entry: dict[str, object] = {"at": time.time()}
     if code:

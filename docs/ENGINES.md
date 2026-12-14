@@ -60,11 +60,17 @@ Notes on the table:
   it pins `transformers` 4.57.3.
 - **Lazy loading:** nothing loads at startup.
   - The first Qwen job downloads 4.3 GB once, then loads (31 s measured).
+    The job shows **loading** meanwhile; the load is not counted as
+    sentence time.
   - Load is refused, with `not_enough_memory` and the reason, when less than
     `XPLOCLONE_QWEN_MIN_FREE_GB` (default 8) is free. That happens, for
     example, while the Urdu engine holds its memory on a 12 GB host.
   - It unloads after `XPLOCLONE_QWEN_IDLE_UNLOAD_S` (default 600 s) without
-    jobs, or on Health → Qwen3-TTS → **Free its memory now**.
+    jobs, or on Health → Qwen3-TTS → **Free its memory now**. The memory
+    really goes back to the system: measured 9.3 GB in use while loaded,
+    0.5 GB after unloading.
+  - The free-memory check does not count page cache the kernel can drop
+    (e.g. the weights just read).
 - **Cloning:** speaker embedding only (`x_vector_only_mode`). English voices
   keep no transcript of their recording, and Qwen's in-context mode needs the
   exact words.

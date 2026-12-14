@@ -2,6 +2,23 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Audit of the 7 Dec round + fixes (2026-12-14, Claude Code)
+
+Head before: `f09e976`. Full table: `docs/AUDIT-2026-12-14.md` — 8 findings,
+all fixed. Real-path re-checks (sandbox, Qwen container 2 CPUs, AVX2 off):
+
+- Qwen "Free its memory now":
+  - Before the fix the service kept 3.0 GB and the host showed 7.2 GB free,
+    so the next load was refused.
+  - After the fix: **0.54 GB** kept, 9.6 GB free, the next job loads and
+    finishes (200 in 27 s).
+- First Qwen job: "loading" for about 15 s (the model loads through
+  `POST /load`), then "generating"; 200 in 54 s.
+- Call path (93.8 s phone `.m4a`): same 31.9 s / 2 candidates, now in 1.0 s,
+  with no file name stored.
+- Checks: pytest 401 passed, 1 skipped (10 new); web 11; ruff and mypy
+  clean.
+
 ## Step 4 — play English while it generates (audit P2-11) (2026-12-14, Claude Code)
 
 Head before: `c896956` (main, after PR #7). Host: build sandbox (Docker,

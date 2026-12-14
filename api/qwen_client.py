@@ -55,6 +55,26 @@ class QwenEngine(UrduEngine):
             raise UrduEngineError(code, message)
         return r.content, int(r.headers.get("X-Sample-Rate", "0"))
 
+    def load(self) -> None:
+        """Load the model before the job's first sentence, so the job shows
+        "loading" (and the sentence watchdog does not count the load or the
+        first 4.3 GB download). Raises UrduEngineError with the reason."""
+        try:
+            r = httpx.post(
+                f"{self.url}/load", headers=self._auth(), timeout=self.timeout_s, trust_env=False
+            )
+        except httpx.HTTPError as exc:
+            raise UrduEngineError("qwen_unreachable", f"Qwen engine unreachable: {exc}") from exc
+        self._cached = (0.0, "")
+        if r.status_code != 200:
+            try:
+                detail = r.json().get("detail", {})
+            except ValueError:
+                detail = {}
+            code = str(detail.get("code", "engine_failed")) if isinstance(detail, dict) else ""
+            message = str(detail.get("message", "")) if isinstance(detail, dict) else ""
+            raise UrduEngineError(code or "engine_failed", message or f"HTTP {r.status_code}")
+
     def unload(self) -> bool:
         try:
             r = httpx.post(

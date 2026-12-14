@@ -65,6 +65,7 @@ class Job:
     queue_position: int | None = None
     queue_holder: str | None = None
     generating_since: float | None = None
+    run_since: float | None = None  # left the queue (loading or generating)
     sentence_started: float | None = None
     finished: float | None = None
     error_code: str | None = None
@@ -173,6 +174,15 @@ class SpeedModel:
 
 
 class JobStore:
+    def job_timeout_s(self, job: Job) -> float:
+        """Whole-job cap, counted from when the job LEFT the queue (waiting has
+        its own limit). Never below the configured cap; once this host's
+        speed is known, at least 3x what the whole text should take — a long
+        Urdu text running at normal speed is not a timeout (audit 2026-12-14)."""
+        rate = self.speed.s_per_char(job.engine)
+        expected = 0.0 if rate is None else 3.0 * rate * job.chars
+        return max(float(SETTINGS.job_timeout_s), expected)
+
     def __init__(self) -> None:
         # Called (best effort) for every cancel; main.py forwards Urdu
         # cancels to the Urdu service.
@@ -244,6 +254,8 @@ class JobStore:
     def set_stage(self, job: Job, stage: str) -> None:
         assert stage in STAGES
         job.stage = stage
+        if stage in ("loading", "generating") and job.run_since is None:
+            job.run_since = time.time()
         if stage == "generating" and job.generating_since is None:
             job.generating_since = time.time()
             job.sentence_started = time.monotonic()
@@ -299,7 +311,11 @@ class JobStore:
                 limit = self.speed.sentence_timeout_s(job.engine, job.sentence_chars[idx])
                 if now - job.sentence_started > limit:
                     reason = "sentence_timeout"
-            if reason is None and time.time() - job.created > SETTINGS.job_timeout_s:
+            if (
+                reason is None
+                and job.run_since is not None
+                and time.time() - job.run_since > self.job_timeout_s(job)
+            ):
                 reason = "job_timeout"
             if reason is not None and self.request_cancel(job, reason):
                 acted.append((job.job_id, reason))
