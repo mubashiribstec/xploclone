@@ -121,9 +121,11 @@ class Library:
         """Newest first. ``voice_ids``: only these voices (the caller's own)."""
         with _LOCK:
             items = [m for p in reversed(self._meta_paths()) if (m := self._read(p)) is not None]
-        used = sum(int(m.get("bytes", 0)) for m in items)
         if voice_ids is not None:
             items = [m for m in items if m.get("voice_id") in voice_ids]
+        # The caller's own usage (audit ND-P2-4: it used to count every
+        # voice's audio, i.e. other people's too).
+        used = sum(int(m.get("bytes", 0)) for m in items)
         if voice_id:
             items = [m for m in items if m.get("voice_id") == voice_id]
         return {

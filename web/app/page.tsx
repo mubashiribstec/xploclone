@@ -15,6 +15,7 @@ type Voice = {
   person?: string;
   label?: string;
   description: string;
+  reason?: string | null;
 };
 
 type HistoryEntry = {
@@ -833,7 +834,13 @@ function GenerateInner() {
                         </span>
                       </span>
                       <Badge tone={loaded ? "green" : "amber"}>
-                        {loaded ? "Ready" : v.status === "needs_consent" ? "Needs consent" : "Unavailable"}
+                        {loaded
+                          ? "Ready"
+                          : v.status === "needs_consent"
+                            ? "Needs consent"
+                            : v.reason === "no_recording"
+                              ? "No recording yet"
+                              : "Not ready"}
                       </Badge>
                     </button>
                   );

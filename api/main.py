@@ -345,12 +345,32 @@ def _denied(exc: AccessDenied | VoiceError | USERS.UserError | UploadRejected) -
     )
 
 
+def _unavailable_reason(v: Any) -> str:
+    """Why a voice cannot be used right now (plan 5.2: en-gb said only
+    "Unavailable" when it simply had no recording yet)."""
+    if not v.has_consent:
+        return "needs_consent"
+    if is_urdu(v.voice_id):
+        if not REGISTRY.urdu.configured:
+            return "urdu_not_installed"
+        state = REGISTRY.urdu.state()
+        if state != "loaded":
+            return f"urdu_engine_{state}"
+        if not REGISTRY.has_reference(v.voice_id) or not REGISTRY.urdu_transcript(v.voice_id):
+            return "no_recording"
+        return "unknown"
+    if not REGISTRY.has_reference(v.voice_id):
+        return "no_recording"
+    return f"engine_{REGISTRY.load_state}"
+
+
 def _voice_json(v: Any, who: Caller | None) -> dict[str, Any]:
     out = v.public()
     # The engine that actually serves this voice right now (chatterbox-nano
     # in CPU mode), not a fixed label.
     out["engine"] = REGISTRY.engine_label(v.voice_id)
     out["status"] = REGISTRY.status(v.voice_id) if v.has_consent else "needs_consent"
+    out["reason"] = _unavailable_reason(v) if out["status"] != "loaded" else None
     if who is not None:
         out["mine"] = v.owner == who.username
         out["can_delete"] = can_manage(v, who)
@@ -502,6 +522,9 @@ async def upload_reference(voice_id: str, request: Request) -> JSONResponse:
                 "voice_id": voice_id,
                 "duration_s": result["duration_s"],
                 "clips": len(result["clips"]),
+                "clip_added": result["clip"]["id"],
+                "active_clip": (result["selection"].get("active") or {}).get("clip"),
+                "suggested_clip": (result["selection"].get("suggested") or {}).get("clip"),
                 "latency_ms": round((time.monotonic() - started) * 1000.0, 1),
             }
         },
@@ -556,13 +579,16 @@ async def delete_clip(voice_id: str, clip_id: str, request: Request) -> JSONResp
 
 
 class SelectionRequest(BaseModel):
-    mode: str = Field(..., pattern="^(auto|pinned)$")
+    # accept = switch to the suggested clean recording (owner approval, ND-P1).
+    mode: str = Field(..., pattern="^(auto|pinned|accept)$")
     clip_id: str | None = Field(None, max_length=32)
 
 
 @app.post("/v1/voices/{voice_id}/selection")
 async def set_selection(voice_id: str, body: SelectionRequest, request: Request) -> JSONResponse:
-    """auto = best material across all clips; pinned = always this clip."""
+    """auto = keep the active clip, suggest a cleaner one; pinned = always this
+    clip; accept = switch to the suggested (or given) clip — the owner's
+    explicit approval of a voice change (ND-P1)."""
     if (err := _clip_voice_or_error(voice_id, request)) is not None:
         return err
     try:
@@ -1178,7 +1204,9 @@ def _save_to_library(
     cache_key: str,
 ) -> str | None:
     """Keep a new generation in the library (blocking file IO: run in a thread)."""
-    selection = ClipStore(REGISTRY.ref_dir).list(payload.voice_id)["selection"]
+    # selection.json only — not a full listing + migration per generation
+    # (audit ND-P2-3).
+    active_clip = ClipStore(REGISTRY.ref_dir).active_clip_id(payload.voice_id)
     item_id = LIBRARY.save(
         pcm16,
         SAMPLE_RATE,
@@ -1191,7 +1219,7 @@ def _save_to_library(
             "latency_ms": round(latency_ms, 1),
             "engine": REGISTRY.engine_label(payload.voice_id),
             "watermark": REGISTRY.watermark_label(payload.voice_id),
-            "reference_clip": (selection.get("active") or {}).get("clip"),
+            "reference_clip": active_clip,
         },
     )
     if item_id:
