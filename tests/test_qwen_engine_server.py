@@ -192,6 +192,8 @@ def test_free_gb_uses_the_container_limit(monkeypatch, tmp_path) -> None:
         return limits[path] * 1024**3 if path in limits else None
 
     monkeypatch.setattr(server, "_read_int", fake_read_int)
+    # The host's own memory.stat must not leak in (it did on the CI runner).
+    monkeypatch.setattr(server, "_stat", lambda path, key: 0)
     assert server.free_gb() <= 3.0
 
 
