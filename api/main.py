@@ -1338,7 +1338,8 @@ def _finish_job(job: Job, pcm16: bytes, payload: TTSRequest, library_id: str | N
     job.pcm = pcm16
     if job.watched:
         # Kept for a page that reloaded mid-generation (bounded, api/jobs.py).
-        job.audio = pcm16_to_wav(pcm16, SAMPLE_RATE) if payload.format == "wav" else pcm16
+        # Always a WAV: it is played by a page, also after a streamed job.
+        job.audio = pcm16_to_wav(pcm16, SAMPLE_RATE)
     JOBS.set_stage(job, "done")
 
 
@@ -1617,9 +1618,9 @@ def _streaming_pcm16_response(
                 )
                 METRICS.record(payload.voice_id, "200", latency_ms, chars=len(payload.text))
                 _record_language_result(payload.voice_id, ok=True)
-                job.library_id = library_id
-                job.audio_s = sum(len(p) for p in collected) / 2 / SAMPLE_RATE
-                JOBS.set_stage(job, "done")
+                # Same ending as the whole-file path: library id, and the
+                # audio kept for a page that reloaded (GET /v1/jobs/{id}/audio).
+                _finish_job(job, b"".join(collected), payload, library_id)
                 logger.info(
                     "job done",
                     extra={
@@ -1653,6 +1654,7 @@ def _streaming_pcm16_response(
             "X-XploClone-Voice": payload.voice_id,
             "X-XploClone-Chars": str(len(payload.text)),
             "X-Watermark": REGISTRY.watermark_label(payload.voice_id),
+            "X-XploClone-Engine": REGISTRY.engine_label(payload.voice_id),
             "X-Cache": "miss",
             "X-Streaming": "per-sentence",
             "X-Job-Id": job.job_id,

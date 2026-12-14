@@ -300,7 +300,9 @@ The pages call `/api/*` on the web server, which forwards to the API with the
 key and the logged-in person (session cookie; rate-limited per session).
 Unauthenticated → 401 JSON for `/api/*`, 307 to `/login` for pages. Main
 routes: `/api/auth/login|logout`, `/api/me`, `/api/tts` (forwards `job_id`
-and `engine`), `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/cancel`,
+and `engine`), `/api/tts/stream` (same fields; passes the API's per-sentence
+`pcm16` through unbuffered — a failure mid-stream breaks the browser's
+stream, it never ends as a shorter "complete" answer), `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/cancel`,
 `/api/jobs/{id}/audio`, `/api/engines`, `/api/engines/qwen/unload`,
 `/api/engines/urdu/restart`, `/api/voices…` (incl. `…/call` and `…/call-candidates…`), `/api/library…`, `/api/users…`,
 `/api/logs`, `/api/logs/download`, `/api/health`. See `docs/USER-GUIDE.md`.

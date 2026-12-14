@@ -35,6 +35,18 @@ type CompareResult = { engine: string; url: string; latency: string; watermark: 
 // The running job survives a page reload (2026-12-07): its id and what it
 // was for are kept here, and the page resumes polling it.
 const ACTIVE_KEY = "xploclone-active-job-v1";
+const STREAM_KEY = "xploclone-play-while-generating-v1";
+
+// A WAV header around raw 24 kHz mono PCM16 (the streamed sentences).
+function wavFromPcm16(pcm: Uint8Array, sampleRate = 24000): Blob {
+  const h = new DataView(new ArrayBuffer(44));
+  const str = (o: number, t: string) => [...t].forEach((c, i) => h.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); h.setUint32(4, 36 + pcm.length, true); str(8, "WAVE"); str(12, "fmt ");
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, sampleRate, true); h.setUint32(28, sampleRate * 2, true);
+  h.setUint16(32, 2, true); h.setUint16(34, 16, true); str(36, "data"); h.setUint32(40, pcm.length, true);
+  return new Blob([h.buffer, pcm as BlobPart], { type: "audio/wav" });
+}
 
 function newJobId(): string {
   // crypto.getRandomValues also works on plain http (randomUUID does not).
@@ -134,6 +146,17 @@ function GenerateInner() {
   const [error, setError] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  // Play while it generates (2026-12-14, audit P2-11): English only — Urdu is
+  // one sentence, so there is nothing to play early. A reload stops a
+  // streamed generation (the stream is the job's only listener).
+  const [streamPlay, setStreamPlay] = useState(true);
+  useEffect(() => {
+    try {
+      const v = localStorage.getItem(STREAM_KEY);
+      if (v !== null) setStreamPlay(v === "1");
+    } catch {}
+  }, []);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   // Job tracking (2026-12-07): progress, Cancel, resume after a reload.
   const [jobId, setJobId] = useState<string | null>(null);
   const [job, setJob] = useState<JobStatus | null>(null);
@@ -378,7 +401,11 @@ function GenerateInner() {
     try {
       localStorage.setItem(ACTIVE_KEY, JSON.stringify({ jobId: jid, text: useText, voiceId: useVoice, take }));
     } catch {}
+    const useStream = streamPlay && !compareRef.current && voices.find((v) => v.voice_id === useVoice)?.language !== "ur";
     try {
+      if (useStream) {
+        return await playWhileGenerating(jid, useText, useVoice, useEngine, take);
+      }
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -428,6 +455,116 @@ function GenerateInner() {
       // One last poll shows the final state (done / cancelled / error).
       window.setTimeout(() => setPolling(false), 2500);
     }
+  }
+
+  function ttsBody(useText: string, useVoice: string, useEngine: string, take: number, jid: string) {
+    return {
+      voice_id: useVoice,
+      text: useText,
+      ...(takesPresets(useEngine)
+        ? {
+            preset,
+            exaggeration: knobs.exaggeration,
+            cfg_weight: knobs.cfgWeight,
+            temperature: knobs.temperature,
+            top_p: knobs.topP,
+            repetition_penalty: knobs.repetitionPenalty,
+          }
+        : {}),
+      ...(useEngine ? { engine: useEngine } : {}),
+      take,
+      job_id: jid,
+    };
+  }
+
+  // Each sentence is played as soon as it arrives; the WAV for download and
+  // the Library is built when the last one is in. A stream that breaks is a
+  // failure: what was heard is not kept as a result.
+  async function playWhileGenerating(jid: string, useText: string, useVoice: string, useEngine: string, take: number): Promise<boolean> {
+    const fail = (message: string, status: "error" | "cancelled") => {
+      if (status === "cancelled") setStatus(message);
+      else setError(message);
+      if (status === "error") setLastFailedEngine(useEngine || "default");
+      addHistory({ text: useText, voice_id: useVoice, preset, chars: useText.length, latency_ms: "—", at: new Date().toISOString(), status, engine: useEngine });
+      return false;
+    };
+    audioCtxRef.current?.close().catch(() => {});
+    const ctx = new AudioContext({ sampleRate: 24000 });
+    audioCtxRef.current = ctx;
+    let next = 0;
+    const parts: Uint8Array[] = [];
+    let carry: Uint8Array | null = null;
+    const started = performance.now();
+    const res = await fetch("/api/tts/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(ttsBody(useText, useVoice, useEngine, take, jid)),
+    });
+    if (!res.ok || !res.body) {
+      void ctx.close();
+      const body = await res.json().catch(() => ({}));
+      const detail = body?.detail;
+      const message = typeof detail === "string" ? detail : detail?.message ?? `Request failed (${res.status})`;
+      return fail(message, res.status === 409 && detail?.code === "cancelled" ? "cancelled" : "error");
+    }
+    const reader = res.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        let bytes = value;
+        if (carry) {
+          const joined = new Uint8Array(carry.length + bytes.length);
+          joined.set(carry);
+          joined.set(bytes, carry.length);
+          bytes = joined;
+          carry = null;
+        }
+        if (bytes.length % 2) {
+          carry = bytes.slice(bytes.length - 1);
+          bytes = bytes.slice(0, bytes.length - 1);
+        }
+        if (!bytes.length) continue;
+        parts.push(bytes);
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const buf = ctx.createBuffer(1, bytes.length / 2, 24000);
+        const ch = buf.getChannelData(0);
+        for (let i = 0; i < ch.length; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.connect(ctx.destination);
+        next = Math.max(next, ctx.currentTime + 0.05);
+        src.start(next);
+        next += buf.duration;
+      }
+    } catch {
+      void ctx.close();
+      // Why did it stop? The job says: cancelled, or failed.
+      const j = await fetch(`/api/jobs/${jid}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (j?.stage === "cancelled") return fail(j.message || "Cancelled.", "cancelled");
+      return fail(
+        (j?.error?.message ?? "The generation failed part-way.") + " The part you heard was not kept.",
+        "error",
+      );
+    }
+    const total = parts.reduce((n, p) => n + p.length, 0);
+    const pcm = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) {
+      pcm.set(p, o);
+      o += p.length;
+    }
+    // The job knows the Library id once it is done (a cache hit has no job:
+    // its Library id came with the answer).
+    const cached = res.headers.get("X-Cache") === "hit";
+    const j = cached
+      ? null
+      : await fetch(`/api/jobs/${jid}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const headers = new Headers(res.headers);
+    headers.set("X-XploClone-Latency-Ms", String(Math.round(performance.now() - started)));
+    if (j?.library_id) headers.set("X-Library-Id", j.library_id);
+    showResult(wavFromPcm16(pcm), headers, useText, useVoice, take);
+    return true;
   }
 
   async function cancelJob() {
@@ -734,6 +871,21 @@ function GenerateInner() {
                 ? `Generating… ${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, "0")}`
                 : "Generate audio"}
             </button>
+            {!urduSelected && (
+              <label className="flex items-center gap-2 text-sm text-zinc-600" title="Each sentence plays as soon as it is ready. A reload stops a generation started this way.">
+                <input
+                  type="checkbox"
+                  checked={streamPlay}
+                  onChange={(e) => {
+                    setStreamPlay(e.target.checked);
+                    try {
+                      localStorage.setItem(STREAM_KEY, e.target.checked ? "1" : "0");
+                    } catch {}
+                  }}
+                />
+                Play while it generates
+              </label>
+            )}
             {voiceUnavailable && (
               <p className="text-sm text-amber-700">
                 This voice is unavailable — no reference recording on the server yet.
