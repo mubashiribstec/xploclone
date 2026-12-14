@@ -1145,10 +1145,12 @@ async def _run_job(
         JOBS.fail(job, "synthesis_failed", "Synthesis failed. Try again shortly.")
         _log_job_error(job, "synthesis_failed", "synthesis failed")
     finally:
-        for var, token in zip(
-            (SYNTHESIS_CANCEL, CURRENT_JOB_ID, CHUNK_DONE, ON_LOADED), tokens, strict=True
-        ):
-            var.reset(token)  # type: ignore[attr-defined]
+        # One by one (not a loop over the tuple): each var has its own token
+        # type; a zip loop made mypy flip between pass and fail.
+        SYNTHESIS_CANCEL.reset(tokens[0])
+        CURRENT_JOB_ID.reset(tokens[1])
+        CHUNK_DONE.reset(tokens[2])
+        ON_LOADED.reset(tokens[3])
         queue.release()
 
 
@@ -1427,8 +1429,8 @@ def _streaming_pcm16_response(
                 yield pcm
             completed = True
         finally:
-            for var, token in zip((SYNTHESIS_CANCEL, CURRENT_JOB_ID), tokens, strict=True):
-                var.reset(token)  # type: ignore[attr-defined]
+            SYNTHESIS_CANCEL.reset(tokens[0])
+            CURRENT_JOB_ID.reset(tokens[1])
             queue.release()
             latency_ms = (time.monotonic() - started) * 1000.0
             if completed:
