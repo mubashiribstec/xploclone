@@ -35,7 +35,9 @@ class FakeUrdu:
     def state(self, max_age_s: float = 3.0) -> str:
         return self._state
 
-    def synthesize(self, text: str, ref_text: str, ref_file: str = "") -> tuple[bytes, int]:
+    def synthesize(
+        self, text: str, ref_text: str, ref_file: str = "", job_id: str | None = None
+    ) -> tuple[bytes, int]:
         self.calls.append((text, ref_text))
         return sine_pcm16(0.2), self.sample_rate
 

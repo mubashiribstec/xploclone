@@ -49,10 +49,10 @@ plus the **accent minimal set** (EN-US and EN-GB, same words, both
 variants): car, park, bath, dance, schedule, tomato, herb, water,
 better, about, laugh, grass, clerk, vase, leisure.
 
-Run the same 10 scripts per variant for all three versions — 30
-scripts × 3 versions = 90 clips per variant (en-us, en-gb).
-Urdu is out of scope for this test (Urdu engine is gated by the
-spike; Gate 2 covers it separately).
+Run the same 10 scripts per variant for all three versions — 10
+scripts × 3 versions = 30 clips per variant (en-us, en-gb), 60 in all,
+plus the accent-arm clips. (Corrected 2026-12-07: this line used to say
+90.) Urdu is out of scope for this test; Gate 2 covers it separately.
 
 ## Reference recordings required
 

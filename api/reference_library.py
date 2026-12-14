@@ -18,6 +18,14 @@ Layout under the reference folder (bind mount, private):
 Scores are heuristics (speech share, signal-to-noise, clipping, long pauses),
 not a measure of how much a clip sounds like the owner. The owner can pin a
 specific clip at any time.
+
+No silent voice change (audit ND-P1, 2026-12-07): the score measures
+cleanliness, not identity, so a cleaner clip with different prosody must not
+quietly become the voice. In "auto" mode the active clip stays until the
+owner accepts a change: a better-scoring new clip is offered as
+``suggested`` (Voices page: "Use it"), the first clip of a voice — or a
+replacement for a deleted active clip — is chosen automatically, and every
+change is logged with the clip ids and kept in ``previous_active``.
 """
 
 from __future__ import annotations
@@ -35,6 +43,7 @@ from typing import Any
 
 import numpy as np
 
+from .logging_config import logger
 from .voices import is_urdu
 
 SAMPLE_RATE = 48_000
@@ -49,6 +58,7 @@ KEEP_AT_LEAST_S = 10.0
 STEP_S = 0.5
 MAX_CLIPS = 10
 FADE_S = 0.02
+KEEP_PREVIOUS = 5  # active-clip history kept in selection.json
 _LOCK = threading.Lock()
 
 
@@ -257,6 +267,13 @@ class ClipStore:
         except (OSError, ValueError):
             return {"mode": "auto", "pinned": None, "active": None}
 
+    def active_clip_id(self, voice_id: str) -> str | None:
+        """Cheap: read selection.json only (no listing, no migration) — the
+        hot path of every generation (audit ND-P2-3)."""
+        active = self._selection(voice_id).get("active") or {}
+        clip = active.get("clip")
+        return str(clip) if clip else None
+
     def _add(
         self, voice_id: str, wav_path: Path, original_name: str, transcript: str
     ) -> dict[str, Any]:
@@ -298,7 +315,7 @@ class ClipStore:
                     f"A voice keeps at most {MAX_CLIPS} recordings — delete one first."
                 )
             meta = self._add(voice_id, wav_path, original_name, transcript)
-            self._rebuild(voice_id)
+            self._rebuild(voice_id, reason="recording added")
             return {"clip": meta, **self._list(voice_id)}
 
     def delete(self, voice_id: str, clip_id: str) -> dict[str, Any]:
@@ -312,21 +329,44 @@ class ClipStore:
             if sel.get("pinned") == clip_id:
                 sel.update(mode="auto", pinned=None)
                 self._write_selection(voice_id, sel)
-            self._rebuild(voice_id)
+            self._rebuild(voice_id, reason="recording deleted")
             return self._list(voice_id)
 
     def select(self, voice_id: str, mode: str, clip_id: str | None = None) -> dict[str, Any]:
+        """auto / pinned, or ``accept``: switch to the suggested (or given)
+        clip — the owner's explicit approval of a voice change."""
         with _LOCK:
             self._migrate(voice_id)
+            sel = self._selection(voice_id)
             if mode == "pinned":
                 if not clip_id or self.clip_audio_path(voice_id, clip_id) is None:
                     raise KeyError(clip_id or "")
-            elif mode != "auto":
-                raise ValueError("mode must be auto or pinned")
+                sel.update(mode="pinned", pinned=clip_id)
+                self._write_selection(voice_id, sel)
+                self._rebuild(voice_id, reason="pinned by owner")
+            elif mode == "accept":
+                target = clip_id or (sel.get("suggested") or {}).get("clip")
+                if not target or self.clip_audio_path(voice_id, target) is None:
+                    raise KeyError(target or "")
+                sel.update(mode="auto", pinned=None)
+                self._write_selection(voice_id, sel)
+                self._rebuild(voice_id, accept=target, reason="accepted by owner")
+            elif mode == "auto":
+                sel.update(mode="auto", pinned=None)
+                self._write_selection(voice_id, sel)
+                self._rebuild(voice_id, reason="back to automatic")
+            else:
+                raise ValueError("mode must be auto, pinned or accept")
+            return self._list(voice_id)
+
+    def activate(self, voice_id: str, clip_id: str, reason: str) -> dict[str, Any]:
+        """Make a clip active by an explicit owner action (e.g. the Record
+        page's "Use my takes as the voice")."""
+        with _LOCK:
             sel = self._selection(voice_id)
-            sel.update(mode=mode, pinned=clip_id if mode == "pinned" else None)
+            sel.update(mode="auto", pinned=None)
             self._write_selection(voice_id, sel)
-            self._rebuild(voice_id)
+            self._rebuild(voice_id, accept=clip_id, reason=reason)
             return self._list(voice_id)
 
     def _write_selection(self, voice_id: str, sel: dict[str, Any]) -> None:
@@ -335,24 +375,51 @@ class ClipStore:
         path.write_text(json.dumps(sel, ensure_ascii=False), encoding="utf-8")
         path.chmod(0o644)
 
-    def _rebuild(self, voice_id: str) -> None:
-        """Write the active reference from the chosen clip / window."""
+    def _rebuild(self, voice_id: str, accept: str | None = None, reason: str = "") -> None:
+        """Write the active reference. Never switches to a different clip on
+        its own (ND-P1): the active clip changes only when it is the first
+        one, its clip was deleted, the owner pinned / accepted a clip, or the
+        mode changed by the owner. A better-scoring clip is only suggested."""
         clips = self._list(voice_id)["clips"]
         sel = self._selection(voice_id)
         active = self.active_path(voice_id)
         txt = self.ref_dir / f"{voice_id}.txt"
+        previous = (sel.get("active") or {}).get("clip")
         if not clips:
             active.unlink(missing_ok=True)
             txt.unlink(missing_ok=True)
-            sel.update(mode="auto", pinned=None, active=None)
+            sel.update(mode="auto", pinned=None, active=None, suggested=None)
+            self._remember(sel, previous)
             self._write_selection(voice_id, sel)
+            if previous:
+                self._log_change(voice_id, previous, None, None, reason or "no recordings left")
             return
+        by_id = {c["id"]: c for c in clips}
+        best = max(clips, key=lambda c: c["score"]["quality"])
         chosen = None
+        why = reason
         if sel.get("mode") == "pinned":
-            chosen = next((c for c in clips if c["id"] == sel.get("pinned")), None)
+            chosen = by_id.get(sel.get("pinned") or "")
+        if chosen is None and accept:
+            chosen = by_id.get(accept)
         if chosen is None:
-            chosen = max(clips, key=lambda c: c["score"]["quality"])
-            sel.update(mode="auto", pinned=None)
+            if sel.get("mode") == "pinned":  # the pinned clip is gone
+                sel.update(mode="auto", pinned=None)
+            keep = by_id.get(previous or "")
+            if keep is not None and reason not in ("back to automatic",):
+                chosen = keep  # stay: no silent switch to a "cleaner" clip
+            else:
+                chosen = best
+                why = why or ("first recording" if not previous else "active recording removed")
+        # Offer (never apply) a better-scoring clip.
+        if best["id"] != chosen["id"] and best["score"]["quality"] > chosen["score"]["quality"]:
+            sel["suggested"] = {
+                "clip": best["id"],
+                "quality": best["score"]["quality"],
+                "active_quality": chosen["score"]["quality"],
+            }
+        else:
+            sel["suggested"] = None
         samples, sr = read_wav(self._clips_dir(voice_id) / f"{chosen['id']}.wav")
         start = int(chosen["best_start_s"] * sr)
         end = int(chosen["best_end_s"] * sr)
@@ -367,8 +434,46 @@ class ClipStore:
             "start_s": chosen["best_start_s"],
             "end_s": chosen["best_end_s"],
             "quality": chosen["score"]["quality"],
+            "since": time.time(),
         }
+        if previous != chosen["id"]:
+            self._remember(sel, previous)
+            old_q = (by_id.get(previous or "") or {}).get("score", {}).get("quality")
+            self._log_change(
+                voice_id, previous, chosen["id"], chosen["score"]["quality"], why, old_q
+            )
         self._write_selection(voice_id, sel)
+
+    @staticmethod
+    def _remember(sel: dict[str, Any], previous: str | None) -> None:
+        if not previous:
+            return
+        history = [p for p in (sel.get("previous_active") or []) if p.get("clip") != previous]
+        history.insert(0, {"clip": previous, "until": time.time()})
+        sel["previous_active"] = history[:KEEP_PREVIOUS]
+
+    @staticmethod
+    def _log_change(
+        voice_id: str,
+        old: str | None,
+        new: str | None,
+        quality: float | None,
+        reason: str,
+        old_quality: float | None = None,
+    ) -> None:
+        logger.info(
+            "voice reference changed",
+            extra={
+                "fields": {
+                    "voice_id": voice_id,
+                    "from_clip": old,
+                    "to_clip": new,
+                    "from_quality": old_quality,
+                    "to_quality": quality,
+                    "reason": reason,
+                }
+            },
+        )
 
 
 def new_temp_wav(ref_dir: Path, voice_id: str) -> Path:

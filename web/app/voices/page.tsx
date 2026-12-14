@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui";
+import EngineMatrix from "@/components/EngineMatrix";
 
 type Voice = {
   voice_id: string;
@@ -18,6 +19,8 @@ type Voice = {
   consent: boolean;
   mine?: boolean;
   can_delete?: boolean;
+  // Why it cannot be used: no_recording | needs_consent | engine_* | urdu_*.
+  reason?: string | null;
 };
 
 // Upload a recording of YOUR OWN voice as a reference clip (2026-12-02;
@@ -57,12 +60,15 @@ function ReferenceUpload({
       const d = await res.json().catch(() => ({}));
       if (res.ok) {
         const active = d.selection?.active?.clip === d.clip?.id;
+        const suggested = d.selection?.suggested?.clip === d.clip?.id;
         setMsg({
           ok: true,
           text: `Added — ${d.duration_s} s, quality ${d.clip?.score?.quality ?? "?"}/100. ${
             active
-              ? "It is the best so far, so the voice now uses it."
-              : "Another recording scored higher, so that one stays in use."
+              ? "It is this voice's first recording, so the voice uses it."
+              : suggested
+                ? "It scores higher than the recording in use. The voice does NOT change by itself — press \"Use it\" below if you want it."
+                : "The recording in use stays (it scores the same or higher)."
           }`,
         });
         setFile(null);
@@ -151,7 +157,14 @@ type Clip = {
 };
 type ClipList = {
   clips: Clip[];
-  selection: { mode: "auto" | "pinned"; pinned: string | null; active: { clip: string; start_s: number; end_s: number } | null };
+  selection: {
+    mode: "auto" | "pinned";
+    pinned: string | null;
+    active: { clip: string; start_s: number; end_s: number; quality?: number; since?: number } | null;
+    // A cleaner recording is only OFFERED, never switched to silently (ND-P1).
+    suggested?: { clip: string; quality: number; active_quality: number } | null;
+    previous_active?: { clip: string; until: number }[];
+  };
 };
 
 function qualityLabel(q: number): { text: string; tone: "green" | "amber" | "red" } {
@@ -192,12 +205,14 @@ function Recordings({ voiceId, refreshKey, onChange }: { voiceId: string; refres
 
   if (!data || data.clips.length === 0) return null;
   const activeId = data.selection.active?.clip;
+  const suggested = data.selection.suggested;
+  const suggestedClip = suggested ? data.clips.find((c) => c.id === suggested.clip) : undefined;
   return (
     <div className="mt-4 space-y-2 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-medium text-zinc-900">
           Your recordings ({data.clips.length}) ·{" "}
-          {data.selection.mode === "auto" ? "using the best automatically" : "using the one you chose"}
+          {data.selection.mode === "auto" ? "automatic (changes only when you accept)" : "using the one you pinned"}
         </p>
         {data.selection.mode === "pinned" && (
           <button
@@ -216,6 +231,30 @@ function Recordings({ voiceId, refreshKey, onChange }: { voiceId: string; refres
           </button>
         )}
       </div>
+      {suggested && suggestedClip && (
+        <div className="rounded-md border border-indigo-200 bg-indigo-50 p-2 text-indigo-900">
+          <p>
+            A cleaner recording is available: <strong>{suggestedClip.original_name || "recording"}</strong>{" "}
+            (quality {suggested.quality} vs {suggested.active_quality} in use). Cleaner is not always
+            more like you — listen first. The voice changes only if you press Use it.
+          </p>
+          <audio controls preload="none" src={`/api/voices/${voiceId}/clips/${suggested.clip}/audio`} className="mt-1 h-8 w-full" />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              void act(`/api/voices/${voiceId}/selection`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ mode: "accept" }),
+              })
+            }
+            className="mt-1 rounded-md bg-indigo-600 px-2 py-1 font-medium text-white hover:bg-indigo-700"
+          >
+            Use it
+          </button>
+        </div>
+      )}
       {data.selection.active && (
         <div className="rounded-md border border-emerald-200 bg-emerald-50 p-2 text-emerald-900">
           In use: {data.selection.active.start_s.toFixed(1)}–{data.selection.active.end_s.toFixed(1)} s of the
@@ -466,7 +505,17 @@ export default function VoicesPage() {
                     {v.label}
                   </h2>
                   <Badge tone={loaded ? "green" : urduOff ? "grey" : "amber"}>
-                    {loaded ? "Ready" : urduOff ? "Not installed" : needsConsent ? "Needs consent" : "Unavailable"}
+                    {loaded
+                      ? "Ready"
+                      : urduOff
+                        ? "Not installed"
+                        : needsConsent
+                          ? "Needs consent"
+                          : v.reason === "no_recording"
+                            ? "No recording yet"
+                            : v.reason?.startsWith("engine_") || v.reason?.startsWith("urdu_engine_")
+                              ? "Engine not ready"
+                              : "Unavailable"}
                   </Badge>
                 </div>
                 <p className="mt-1 font-mono text-xs text-zinc-500">{v.voice_id}</p>
@@ -520,7 +569,11 @@ export default function VoicesPage() {
                     title={loaded ? `Use ${v.voice_id} in Generate` : "Unavailable — no reference recording on the server yet."}
                     className="mt-4 w-full rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
                   >
-                    {loaded ? "Use this voice →" : "Unavailable — no recording yet"}
+                    {loaded
+                      ? "Use this voice →"
+                      : v.reason === "no_recording"
+                        ? "No recording yet — record or upload one below"
+                        : "Not ready — see the Health page"}
                   </button>
                 )}
                 {isUrdu && !urduOff && (
@@ -559,6 +612,7 @@ export default function VoicesPage() {
         engine (see{" "}
         <code className="rounded bg-zinc-100 px-1">docs/URDU-ENGINE.md</code>).
       </p>
+      <EngineMatrix />
     </main>
   );
 }

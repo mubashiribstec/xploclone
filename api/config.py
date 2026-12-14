@@ -31,6 +31,9 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+_CPU = os.environ.get("XPLOCLONE_DEVICE", "cuda") == "cpu"
+
+
 @dataclass(frozen=True)
 class Settings:
     """Runtime settings, read once at startup."""
@@ -72,7 +75,7 @@ class Settings:
     # exist only on the Compose path).
     request_timeout_s: int = _int_env(
         "XPLOCLONE_REQUEST_TIMEOUT_S",
-        900 if os.environ.get("XPLOCLONE_DEVICE", "cuda") == "cpu" else 30,
+        900 if _CPU else 30,
     )
     max_chars: int = _int_env("XPLOCLONE_MAX_CHARS", 5000)
     # Hosts allowed by TrustedHostMiddleware (m17). Same-origin via the
@@ -101,10 +104,37 @@ class Settings:
     urdu_timeout_s: int = _int_env("XPLOCLONE_URDU_TIMEOUT_S", 1800)
     # Shared secret sent to the Urdu container (audit P2). Never logged.
     urdu_token: str = os.environ.get("XPLOCLONE_URDU_TOKEN", "").strip()
+    # Optional English engine Qwen3-TTS (container profile "qwen",
+    # install.sh --engines qwen3-tts). Empty = not installed: choosing it is
+    # a 400, never a fallback. Loads on first use, so the first job waits
+    # for the load (~30 s measured) and, the very first time, the download.
+    qwen_url: str = os.environ.get("XPLOCLONE_QWEN_URL", "").strip().rstrip("/")
+    qwen_timeout_s: int = _int_env("XPLOCLONE_QWEN_TIMEOUT_S", 1800)
+    qwen_token: str = os.environ.get("XPLOCLONE_QWEN_TOKEN", "").strip()
     # Library of generated audio (api/library.py). MAX_MB=0 turns it off.
     library_dir: str = os.environ.get("XPLOCLONE_LIBRARY_DIR", "data/library")
     library_max_mb: int = _int_env("XPLOCLONE_LIBRARY_MAX_MB", 1024)
     library_max_items: int = _int_env("XPLOCLONE_LIBRARY_MAX_ITEMS", 1000)
+    # ── Jobs: watchdog and progress (2026-12-07, owner incident) ─────────
+    # Single source of truth for generation time limits (audit P2-2). A
+    # sentence may run for max(base, per_char x chars); once this host has a
+    # measured speed for the engine, 4x that speed replaces per_char.
+    # Measured on the owner's 2-vCPU host without AVX (emulated, 2026-12-03):
+    # a 3.6 s Urdu sentence took 173-358 s, so the CPU defaults are generous.
+    sentence_timeout_s: int = _int_env("XPLOCLONE_SENTENCE_TIMEOUT_S", 300 if _CPU else 30)
+    sentence_timeout_per_char_s: float = float(
+        os.environ.get("XPLOCLONE_SENTENCE_TIMEOUT_PER_CHAR_S", "15" if _CPU else "1")
+    )
+    # Whole job. 30 min on CPU; 5 min on GPU (the plan's 30 s would stop a
+    # legitimate 5,000-character GPU job).
+    job_timeout_s: int = _int_env("XPLOCLONE_JOB_TIMEOUT_S", 1800 if _CPU else 300)
+    # A portal job that nobody polls for this long is stopped (closed tab).
+    job_watch_timeout_s: int = _int_env("XPLOCLONE_JOB_WATCH_TIMEOUT_S", 60)
+    # JSON log files for the Logs page (empty = stdout only). One file per
+    # day, 7 days kept. Other services' log folders, read-only:
+    # "urdu=/logs-urdu,web=/logs-web".
+    log_dir: str = os.environ.get("XPLOCLONE_LOG_DIR", "").strip()
+    log_dirs_other: str = os.environ.get("XPLOCLONE_LOG_DIRS", "").strip()
 
 
 SETTINGS = Settings()

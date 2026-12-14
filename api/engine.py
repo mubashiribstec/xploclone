@@ -45,8 +45,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import cancel_hooks
 from .audio import SAMPLE_RATE, float_samples_to_pcm16
 from .config import SETTINGS
+from .engines import QWEN_ID
 from .logging_config import logger
 from .prosody import (
     DEFAULT_PROSODY,
@@ -55,6 +57,7 @@ from .prosody import (
     ProsodySettings,
 )
 from .proxy_env import sanitise_no_proxy
+from .qwen_client import QwenEngine
 from .urdu_client import UrduEngine, UrduEngineError
 from .voices import URDU_VOICE_ID, all_voices, is_english, is_urdu
 
@@ -123,11 +126,22 @@ def _set_torch_threads() -> None:
 #: Set by the HTTP handler to an Event that fires when the client has gone
 #: (2026-12-02). asyncio.to_thread copies context vars into the worker thread,
 #: so synthesize_stream can stop between chunks instead of finishing work
-#: nobody will receive while holding the single synthesis slot. The chunk in
-#: progress still finishes (an engine call cannot be interrupted).
+#: nobody will receive while holding the single synthesis slot. Since
+#: 2026-12-07 it is also checked INSIDE the model call (api/cancel_hooks.py),
+#: so a cancelled chunk stops within about one transformer layer.
 SYNTHESIS_CANCEL: ContextVar[threading.Event | None] = ContextVar(
     "xploclone_synthesis_cancel", default=None
 )
+#: The job this synthesis belongs to (api/jobs.py); sent to the Urdu service
+#: so it can be cancelled and report progress there too.
+CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("xploclone_job_id", default=None)
+#: Called after each chunk: (index, chunk_text, pcm16, seconds).
+CHUNK_DONE: ContextVar[Any] = ContextVar("xploclone_chunk_done", default=None)
+#: Called once the engine is loaded and generation starts (job stage).
+ON_LOADED: ContextVar[Any] = ContextVar("xploclone_on_loaded", default=None)
+#: The engine chosen for this job (api/engines.py), e.g. "qwen3-tts-1.7b".
+#: None = the voice's default engine. One job, one engine, start to end.
+ENGINE_CHOICE: ContextVar[str | None] = ContextVar("xploclone_engine_choice", default=None)
 
 
 # ── Watermark labels, per engine (audit P0-1, 2026-12-03) ──────────────────
@@ -141,6 +155,10 @@ SYNTHESIS_CANCEL: ContextVar[threading.Event | None] = ContextVar(
 #   perth-unverified  applied by the engine, survival not yet tested
 #   none              no marking — never present this audio as real speech
 WATERMARK_BY_ENGINE = {"nano": "perth-preserved", "turbo": "perth-unverified"}
+# Qwen3-TTS output is PerTh-marked by the API (_synthesise_qwen). Measured
+# 2026-12-14 on real Qwen output: 1.0 as-is, after 16 kHz, 8 kHz mu-law and
+# MP3 128k/64k; the unmarked Qwen control scored 0.0 (docs/BUILD-LOG.md).
+QWEN_WATERMARK = "perth-preserved"
 
 
 def _perth_watermarker() -> Any | None:
@@ -176,7 +194,7 @@ def mark_pcm16(pcm16: bytes, sample_rate: int) -> bytes | None:
 
 
 class SynthesisCancelled(Exception):
-    """The client went away; the remaining chunks were not synthesised."""
+    """The job was cancelled (user, timeout, or the client went away)."""
 
 
 class EngineUnavailable(Exception):
@@ -227,6 +245,7 @@ class EngineRegistry:
     # Full commit SHA of the weights actually loaded, or None if the
     # engine has not loaded. Must equal ``revision`` when loaded (M3).
     resolved_revision: str | None = None
+    load_seconds: float | None = None
     # Reference-clip stat cache: (voice_id -> (mtime_ns, size)). The
     # reference audio is re-encoded by generate() on every chunk (the
     # 0.1.7 API takes audio_prompt_path per call and exposes no
@@ -244,6 +263,13 @@ class EngineRegistry:
     urdu: UrduEngine = field(
         default_factory=lambda: UrduEngine(
             SETTINGS.urdu_url, SETTINGS.urdu_timeout_s, SETTINGS.urdu_token
+        )
+    )
+    # Optional English engine (qwen_engine/server.py). Off when
+    # XPLOCLONE_QWEN_URL is empty — then choosing it is a 400.
+    qwen: QwenEngine = field(
+        default_factory=lambda: QwenEngine(
+            SETTINGS.qwen_url, SETTINGS.qwen_timeout_s, SETTINGS.qwen_token
         )
     )
     _loading: bool = False
@@ -400,6 +426,7 @@ class EngineRegistry:
             logger.error("engine load failed", extra={"fields": {"error": self._load_error}})
             return
         _set_torch_threads()
+        load_started = time.monotonic()
         try:
             ckpt_dir = self._download_checkpoint()
             # snapshot_download returns .../snapshots/<commit-sha>/ — the
@@ -410,9 +437,23 @@ class EngineRegistry:
                     f"downloaded {ckpt_dir.name}"
                 )
             self._turbo = self._load_turbo(ckpt_dir)
+            # Cancel/progress hooks on every transformer layer (2026-12-07).
+            hooked = cancel_hooks.install(cancel_hooks.roots_of(self._turbo))
             self.resolved_revision = ckpt_dir.name
             self._load_error = None
             self._loaded = True
+            self.load_seconds = round(time.monotonic() - load_started, 1)
+            logger.info(
+                "model loaded",
+                extra={
+                    "fields": {
+                        "engine": f"chatterbox-{self.engine_name}",
+                        "revision": ckpt_dir.name,
+                        "seconds": self.load_seconds,
+                        "cancel_hooks": hooked,
+                    }
+                },
+            )
         except Exception as exc:  # noqa: BLE001 — record, do not crash startup
             # Log the full error server-side; clients get only a generic
             # message (m9) — never leak paths / repo / network details.
@@ -455,10 +496,16 @@ class EngineRegistry:
                     )
                 return
 
+    def _wants_qwen(self, voice_id: str) -> bool:
+        return is_english(voice_id) and ENGINE_CHOICE.get() == QWEN_ID
+
     def ensure_loaded(self, voice_id: str) -> None:
         """Validate voice/reference and load the engine, or raise 503."""
         if is_urdu(voice_id):
             self._ensure_urdu(voice_id)
+            return
+        if self._wants_qwen(voice_id):
+            self._ensure_qwen(voice_id)
             return
         if not is_english(voice_id):
             raise EngineUnavailable(voice_id, f"Unknown voice: {voice_id}")
@@ -496,12 +543,47 @@ class EngineRegistry:
                 f"The Urdu engine is {state.replace('_', ' ')}. Check the Health page.",
             )
 
+    def _ensure_qwen(self, voice_id: str) -> None:
+        if not self.qwen.configured:
+            raise EngineUnavailable(
+                voice_id, "Qwen3-TTS is not installed (install.sh --engines qwen3-tts)."
+            )
+        if not self.has_reference(voice_id):
+            raise EngineUnavailable(
+                voice_id, f"No recording for {voice_id} yet. Upload one on the Voices page."
+            )
+        ok, state = self.qwen.ready_to_run()
+        if not ok:
+            raise EngineUnavailable(
+                voice_id, f"The Qwen3-TTS engine is {state.replace('_', ' ')}. See Health."
+            )
+
+    def _synthesise_qwen(self, chunk: str, voice_id: str) -> bytes:
+        try:
+            pcm, sample_rate = self.qwen.synthesize_en(
+                chunk, ref_file=f"{voice_id}.wav", job_id=CURRENT_JOB_ID.get()
+            )
+        except UrduEngineError as exc:
+            if exc.code == "cancelled":
+                raise SynthesisCancelled(voice_id) from exc
+            raise EngineUnavailable(voice_id, f"Qwen3-TTS failed ({exc.code}): {exc}") from exc
+        if sample_rate != SAMPLE_RATE:
+            raise RuntimeError(f"Qwen engine returned {sample_rate} Hz, expected {SAMPLE_RATE}")
+        # Qwen3-TTS adds no watermark: PerTh is applied here, like Urdu.
+        marked = mark_pcm16(pcm, sample_rate)
+        return marked if marked is not None else pcm
+
     def _synthesise_urdu(self, chunk: str, voice_id: str = URDU_VOICE_ID) -> bytes:
         try:
             pcm, sample_rate = self.urdu.synthesize(
-                chunk, self.urdu_transcript(voice_id), ref_file=f"{voice_id}.wav"
+                chunk,
+                self.urdu_transcript(voice_id),
+                ref_file=f"{voice_id}.wav",
+                job_id=CURRENT_JOB_ID.get(),
             )
         except UrduEngineError as exc:
+            if exc.code == "cancelled":
+                raise SynthesisCancelled(voice_id) from exc
             raise EngineUnavailable(voice_id, f"Urdu synthesis failed ({exc.code}).") from exc
         if sample_rate != SAMPLE_RATE:
             # Never mislabel audio: the whole pipeline assumes SAMPLE_RATE.
@@ -516,6 +598,8 @@ class EngineRegistry:
         if is_urdu(voice_id):
             # The web UI reads "omnivoice" as "Urdu engine installed".
             return "omnivoice" if self.urdu.configured else "omnivoice-not-installed"
+        if self._wants_qwen(voice_id):
+            return QWEN_ID
         return f"chatterbox-{self.engine_name}"
 
     def watermark_label(self, voice_id: str) -> str:
@@ -524,6 +608,8 @@ class EngineRegistry:
             # Measured after this change: PerTh-marked OmniVoice output scored
             # 1.0 as-is and through mu-law 8 kHz and MP3 (docs/BUILD-LOG.md).
             return "perth-preserved" if _perth_watermarker() is not None else "none"
+        if self._wants_qwen(voice_id):
+            return QWEN_WATERMARK if _perth_watermarker() is not None else "none"
         return WATERMARK_BY_ENGINE.get(self.engine_name, "perth-unverified")
 
     def _synthesise_one(
@@ -544,6 +630,8 @@ class EngineRegistry:
             # Urdu: its own engine. Style presets are Chatterbox sampling
             # knobs and do not apply here.
             return self._synthesise_urdu(chunk, voice_id)
+        if self._wants_qwen(voice_id):
+            return self._synthesise_qwen(chunk, voice_id)
         assert self._turbo is not None  # guaranteed by _ensure_loaded
         ref = str(self.reference_path(voice_id))
         # norm_loudness=True is EXPLICIT here (it is the default, but
@@ -554,7 +642,19 @@ class EngineRegistry:
         # (fixed 2026-10-31). Do not "simplify" this to
         # norm_loudness=False: loudness normalisation is part of the
         # voice conditioning, and the wrapper keeps it working.
-        wav = self._turbo.generate(
+        try:
+            with cancel_hooks.watching(SYNTHESIS_CANCEL.get()):
+                wav = self._generate_english(chunk, ref, prosody)
+        except cancel_hooks.CancelledInModel as exc:
+            raise SynthesisCancelled(voice_id) from exc
+        arr = wav.squeeze(0).detach().cpu().numpy()
+        # Clip before casting (m11): a raw (arr * 32767).astype(int16)
+        # wraps on samples > ±1.0 and produces clicks.
+        return float_samples_to_pcm16(arr.tolist())
+
+    def _generate_english(self, chunk: str, ref: str, prosody: ProsodySettings) -> Any:
+        assert self._turbo is not None
+        return self._turbo.generate(
             chunk,
             audio_prompt_path=ref,
             exaggeration=prosody.exaggeration,
@@ -565,10 +665,6 @@ class EngineRegistry:
             repetition_penalty=prosody.repetition_penalty,
             norm_loudness=True,
         )
-        arr = wav.squeeze(0).detach().cpu().numpy()
-        # Clip before casting (m11): a raw (arr * 32767).astype(int16)
-        # wraps on samples > ±1.0 and produces clicks.
-        return float_samples_to_pcm16(arr.tolist())
 
     def synthesize_one(
         self, voice_id: str, chunk: str, prosody: ProsodySettings = DEFAULT_PROSODY
@@ -595,10 +691,15 @@ class EngineRegistry:
         """
         self.ensure_loaded(voice_id)
         cancel = SYNTHESIS_CANCEL.get()
-        for chunk in chunks:
+        on_done = CHUNK_DONE.get()
+        for index, chunk in enumerate(chunks):
             if cancel is not None and cancel.is_set():
                 raise SynthesisCancelled(voice_id)
-            yield self._synthesise_one(voice_id, chunk, prosody)
+            started = time.monotonic()
+            pcm = self._synthesise_one(voice_id, chunk, prosody)
+            if on_done is not None:
+                on_done(index, chunk, pcm, time.monotonic() - started)
+            yield pcm
 
     def synthesize(
         self,
@@ -608,6 +709,9 @@ class EngineRegistry:
     ) -> SynthesisResult:
         """Synthesise chunked text in one voice. Returns concatenated PCM16."""
         self.ensure_loaded(voice_id)
+        loaded = ON_LOADED.get()
+        if loaded is not None:
+            loaded()
         started = time.monotonic()
         pcm_parts = list(self.synthesize_stream(voice_id, chunks, prosody))
         latency_ms = (time.monotonic() - started) * 1000.0

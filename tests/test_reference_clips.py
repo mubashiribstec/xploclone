@@ -64,7 +64,16 @@ def test_best_clip_wins_and_pin_overrides(client, ref_dir: Path) -> None:
     scores = {c["id"]: c["score"]["quality"] for c in clean["clips"]}
     assert scores[clean_id] > scores[noisy_id]
     assert clean["selection"]["mode"] == "auto"
-    assert clean["selection"]["active"]["clip"] == clean_id
+    # No silent voice change (ND-P1, 2026-12-07): the first clip stays
+    # active; the cleaner one is only SUGGESTED until the owner accepts it.
+    assert clean["selection"]["active"]["clip"] == noisy_id
+    assert clean["selection"]["suggested"]["clip"] == clean_id
+    accepted = client.post(
+        "/v1/voices/mubashir-en-us/selection", json={"mode": "accept"}, headers=AUTH
+    ).json()
+    assert accepted["selection"]["active"]["clip"] == clean_id
+    assert accepted["selection"]["suggested"] is None
+    assert accepted["selection"]["previous_active"][0]["clip"] == noisy_id
     # The active reference is the 15 s window, not the whole 20 s clip.
     samples, sr = read_wav(ref_dir / "mubashir-en-us.wav")
     assert 6.0 <= len(samples) / sr <= 15.05
@@ -129,8 +138,10 @@ def test_urdu_transcript_follows_the_chosen_clip(client, ref_dir: Path, monkeypa
 
     monkeypatch.setattr(REGISTRY, "urdu", FakeUrdu())
     _upload(client, "mubashir-ur", _noisy(8), "n.wav", transcript="noisy words")
+    assert (ref_dir / "mubashir-ur.txt").read_text(encoding="utf-8").strip() == "noisy words"
     best = _upload(client, "mubashir-ur", _speechlike(8), "c.wav", transcript="clean words")
-    assert best.json()["selection"]["active"]["clip"] == best.json()["clip"]["id"]
+    assert best.json()["selection"]["suggested"]["clip"] == best.json()["clip"]["id"]
+    client.post("/v1/voices/mubashir-ur/selection", json={"mode": "accept"}, headers=AUTH)
     assert (ref_dir / "mubashir-ur.txt").read_text(encoding="utf-8").strip() == "clean words"
     # Urdu uses the whole clip (its transcript must match the audio exactly).
     assert best.json()["clip"]["best_start_s"] == 0.0

@@ -33,6 +33,8 @@ def _code_models() -> dict[str, str]:
     """Model repo id -> pinned revision, read from the code itself."""
     from api.config import Settings
     from api.engine import REPO_ID, REPO_ID_NANO
+    from qwen_engine.server import REPO_ID as QWEN_REPO_ID
+    from qwen_engine.server import REVISION as QWEN_REVISION
     from urdu_engine.server import REPO_ID as URDU_REPO_ID
     from urdu_engine.server import REVISION as URDU_REVISION
 
@@ -41,12 +43,17 @@ def _code_models() -> dict[str, str]:
         REPO_ID: settings.chatterbox_revision,
         REPO_ID_NANO: settings.chatterbox_nano_revision,
         URDU_REPO_ID: URDU_REVISION,
+        QWEN_REPO_ID: QWEN_REVISION,
     }
 
 
 def test_every_repo_id_in_the_code_is_covered() -> None:
     found: set[str] = set()
-    for path in [*ROOT.glob("api/*.py"), *ROOT.glob("urdu_engine/*.py")]:
+    for path in [
+        *ROOT.glob("api/*.py"),
+        *ROOT.glob("urdu_engine/*.py"),
+        *ROOT.glob("qwen_engine/*.py"),
+    ]:
         found.update(REPO_ID_RE.findall(path.read_text(encoding="utf-8")))
     missing = found - RECORDS.keys()
     assert not missing, f"models without a licence record: {sorted(missing)}"

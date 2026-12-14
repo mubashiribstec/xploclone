@@ -269,12 +269,18 @@ def build_reference(ref_dir: Path, voice: Voice) -> dict[str, Any]:
     tmp = new_temp_wav(ref_dir, voice.voice_id)
     try:
         write_wav(tmp, joined, sr_out)
-        stored = ClipStore(Path(ref_dir)).add(
+        store = ClipStore(Path(ref_dir))
+        added = store.add(
             voice.voice_id,
             tmp,
             f"Record page ({len(chosen)} takes)",
             " ".join(texts) if voice.variant == "ur" else "",
         )
+        # The owner clicked "Use my takes as the voice": an explicit change.
+        stored = {
+            "clip": added["clip"],
+            **store.activate(voice.voice_id, added["clip"]["id"], "Record page: use my takes"),
+        }
     except ValueError as exc:
         raise UploadRejected(409, "too_many_clips", str(exc)) from exc
     finally:

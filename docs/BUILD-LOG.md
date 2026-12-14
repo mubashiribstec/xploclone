@@ -2,6 +2,73 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Improvement plan 7 Dec — Steps 2 and 3 on the real path (2026-12-14, Claude Code)
+
+Branch `claude/xploclone-improvement-dec-2026`, head before this entry
+`741c769`. Host: build sandbox (Docker, 4 cores, 15 GB). The Urdu and Qwen
+containers were limited to **2 CPUs with AVX2 off**
+(`ATEN_CPU_CAPABILITY=default`), to resemble the owner's VM "crm". The
+reference was a synthetic flite voice, never a real person's recording.
+
+**Step 2 (Stop / progress / watchdog) — real OmniVoice:**
+- The model loaded in 42.5 s. 62 cancel hooks were installed, and 28
+  `Qwen3DecoderLayer` progress layers were found: the default
+  `XPLOCLONE_URDU_PROGRESS_LAYER` matches the real model.
+- An 80-character Urdu sentence ran with progress rising steadily (2.7 % at
+  11 s, 39.5 % at 73 s; about 0.6 %/s).
+- **Cancel at 44 %:**
+  - The service logged "job cancelled" **0.23 s** after the request.
+  - The CPU fell from 200 % to 0.3 % within 1 s.
+  - The request returned `409 cancelled`.
+  - Same container id, restart count 0.
+- **Bug found and fixed on this path:** a plain API client that sent a
+  `job_id` and waited on the connection was stopped as `nobody_watching`
+  after 60 s.
+  - Cause: the request watcher touched the job only when a message arrived,
+    but after the body `receive()` blocks until the disconnect.
+  - Fix: it now touches the job every 5 s while the connection is open.
+  - Regression test: `tests/test_jobs.py::test_open_request_keeps_job_watched`.
+  - Re-run: a connected client got its audio, 200 after 161 s. That was
+    1.9 s of Urdu generated in 150.4 s (RTF 78), marked `perth-preserved`,
+    with an `X-Job-Id` header.
+- The Logs page API (`/v1/logs?service=urdu`) showed the job lines.
+
+**Step 3 (engine registry, Qwen3-TTS optional English engine):**
+- Image `xploclone-qwen:0.1.0` built (670 MB content). The only repo
+  downloaded is `Qwen/Qwen3-TTS-12Hz-1.7B-Base@fd4b254` (4.3 GB), which
+  carries its speech tokenizer in the same repo.
+- Lazy load: at idle the service used 0.06 GB RAM. The first job downloaded
+  and loaded the model in **31.4 s**. RAM was 8.0 GB after load and 9.1 GB
+  peak. 72 cancel hooks were installed and 28 talker layers counted.
+- 3.0 s of English in **38.7 s (RTF 13)**. Through the API, with
+  `engine: qwen3-tts-1.7b`: 200, `X-XploClone-Engine: qwen3-tts-1.7b`.
+- **Cancel through the API at 14 %:** the service stopped 5 ms after the
+  request, the CPU went idle within 1 s, the request returned 409, restart
+  count 0.
+- **PerTh on Qwen output, marked by the API:**
+  - 1.0 as-is, and 1.0 after 16 kHz, 8 kHz μ-law, MP3 128k and MP3 64k.
+  - The unmarked Qwen control scored 0.0 on all of them.
+  - Label: `perth-preserved`.
+- **ECAPA similarity to the synthetic reference:** Qwen 0.58, Nano 0.58 on
+  the same text. On a robotic reference this only shows that cloning took
+  effect; it ranks nothing.
+- **Nano, for the cost card:** 3.7 s of audio in 8.1 s, warm (RTF 2.2). This
+  was 2 torch threads with AVX2 **on**; expect slower without AVX.
+- **Compare in the browser** (Chromium, real stack): Nano then Qwen on the
+  same text took 75 s in total (8.0 s + 66.9 s). Both results were shown with
+  their watermark labels, and there were no console errors.
+- **Checks:** pytest 376 passed, 1 skipped; ruff and mypy clean; web `tsc`,
+  `npm test` and `next build` OK; shellcheck clean; `install.ps1` parses
+  (PowerShell 7.4.6).
+
+What these numbers do NOT say:
+- How the engines sound to a listener (blind test, Gate 1).
+- Speed on the owner's VM. The W3680 has no AVX at all; the sandbox
+  emulation only switches off AVX2 kernels in ATen.
+- Qwen's RAM on the owner's VM (11.7 GB). There, Qwen fits only while the
+  Urdu engine is not holding its ~6 GB; otherwise it refuses with
+  `not_enough_memory` and the reason.
+
 ## Fix: HTTPS by IP failed with "tlsv1 alert internal error" (2026-12-07)
 
 Owner report: after installing the local CA on Windows, Chrome and Brave

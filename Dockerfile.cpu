@@ -19,8 +19,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl ca-certificates ffmpeg git libsndfile1 \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r appuser -g 10001 && useradd -r -u 10001 -g appuser appuser \
-    && mkdir -p /app/.cache/huggingface /app/api/reference /app/data/library \
-    && chown -R appuser:appuser /app/.cache /app/api/reference /app/data
+    && mkdir -p /app/.cache/huggingface /app/api/reference /app/data/library /app/logs \
+    && chown -R appuser:appuser /app/.cache /app/api/reference /app/data /app/logs
 
 # uv 0.13.6 pinned by digest: a tag can be re-pointed, a digest cannot
 # (audit P2, 2026-12-03; digest read with `docker buildx imagetools inspect`).

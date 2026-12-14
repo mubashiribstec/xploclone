@@ -121,3 +121,136 @@ def test_api_client_sends_the_token(monkeypatch) -> None:
     monkeypatch.setattr(httpx, "post", fake_post)
     UrduEngine("http://urdu:8001", 5, token="s3cret").synthesize("سلام", "Hi.")
     assert seen == {"Authorization": "Bearer s3cret"}
+
+
+# ── Cancel, progress, restart (2026-12-07) ─────────────────────────────────
+
+
+class Qwen3DecoderLayer:
+    def __init__(self) -> None:
+        self.hooks: list[object] = []
+
+    def register_forward_pre_hook(self, fn):  # type: ignore[no-untyped-def]
+        self.hooks.append(fn)
+
+    def named_modules(self):  # type: ignore[no-untyped-def]
+        yield "", self
+
+    def __call__(self) -> None:
+        for h in self.hooks:
+            h(self, ())  # type: ignore[operator]
+
+
+class LayeredModel(FakeModel):
+    """generate() runs num_step x layers, through the cancel hooks."""
+
+    def __init__(self, layers: int = 4, delay: float = 0.01) -> None:
+        super().__init__()
+        self.layers = [Qwen3DecoderLayer() for _ in range(layers)]
+        self.delay = delay
+        self.calls = 0
+
+    def named_modules(self):  # type: ignore[no-untyped-def]
+        yield "", self
+        for i, layer in enumerate(self.layers):
+            yield f"layers.{i}", layer
+
+    def generate(self, text, language, voice_clone_prompt, num_step):  # type: ignore[no-untyped-def]
+        import time as _t
+
+        for _ in range(num_step):
+            for layer in self.layers:
+                layer()
+                self.calls += 1
+                _t.sleep(self.delay)
+        return [np.zeros(2400, dtype=np.float32)]
+
+
+@pytest.fixture()
+def layered(srv, monkeypatch):  # type: ignore[no-untyped-def]
+    client, tmp = srv
+    model = LayeredModel()
+    monkeypatch.setattr(server.S, "model", model)
+    monkeypatch.setattr(server.S, "jobs", {})
+    server._install_hooks(model)
+    return client, model
+
+
+def test_job_progress_and_done(layered) -> None:
+    client, model = layered
+    r = client.post("/synthesize", json=_req(job_id="ab12cd34ef", num_step=4))
+    assert r.status_code == 200
+    status = client.get("/jobs/ab12cd34ef").json()
+    assert status["state"] == "done" and status["fraction"] == 1.0
+    assert status["layer_calls"] == status["layer_calls_expected"] == 16
+    assert server.S.progress_layers == 4
+
+
+def test_cancel_stops_generation_inside_the_model(layered) -> None:
+    import threading
+
+    client, model = layered
+    model.delay = 0.02
+    result: dict[str, object] = {}
+
+    def run() -> None:
+        result["r"] = client.post("/synthesize", json=_req(job_id="feedbeef01", num_step=40))
+
+    t = threading.Thread(target=run)
+    t.start()
+    import time as _t
+
+    for _ in range(100):
+        _t.sleep(0.02)
+        st = client.get("/jobs/feedbeef01")
+        if st.status_code == 200 and st.json()["layer_calls"] > 5:
+            break
+    progress = st.json()["fraction"]
+    assert 0 < progress < 1
+    assert client.post("/jobs/feedbeef01/cancel").status_code == 200
+    t.join(timeout=5)
+    r = result["r"]
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "cancelled"  # type: ignore[attr-defined]
+    assert model.calls < 40 * 4  # stopped long before the end
+    assert client.get("/jobs/feedbeef01").json()["state"] == "cancelled"
+
+
+def test_cancel_that_arrives_before_the_job_stops_it_at_once(layered) -> None:
+    client, model = layered
+    assert client.post("/jobs/0123456789/cancel").status_code == 200
+    r = client.post("/synthesize", json=_req(job_id="0123456789"))
+    assert r.status_code == 409
+    assert model.calls == 0
+
+
+def test_job_endpoints_need_the_token(layered, monkeypatch) -> None:
+    client, _ = layered
+    monkeypatch.setattr(server, "TOKEN", "s3cret")
+    assert client.post("/jobs/0123456789/cancel").status_code == 401
+    assert client.get("/jobs/0123456789").status_code == 401
+    assert client.post("/admin/restart").status_code == 401
+    ok = client.post("/jobs/0123456789/cancel", headers={"Authorization": "Bearer s3cret"})
+    assert ok.status_code == 200
+
+
+def test_restart_exits_the_process_for_docker_to_restart(layered, monkeypatch) -> None:
+    client, _ = layered
+    exits: list[int] = []
+
+    class InstantTimer:
+        def __init__(self, delay, fn):  # type: ignore[no-untyped-def]
+            self.fn = fn
+
+        def start(self) -> None:
+            self.fn()
+
+    monkeypatch.setattr(server.threading, "Timer", InstantTimer)
+    monkeypatch.setattr(server.os, "_exit", lambda code: exits.append(code))
+    assert client.post("/admin/restart").json() == {"restarting": True}
+    assert exits == [75]
+
+
+def test_health_shows_one_worker_and_start_time(srv) -> None:
+    client, _ = srv
+    h = client.get("/health").json()
+    assert h["workers"] == 1 and h["started_at"]

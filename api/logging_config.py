@@ -8,34 +8,22 @@ outputs are sensitive personal data).
 
 from __future__ import annotations
 
-import json
 import logging
 import re
 import sys
-from datetime import UTC, datetime
 
-
-class JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, object] = {
-            "ts": datetime.now(UTC).isoformat(),
-            "level": record.levelname,
-            "logger": record.name,
-            "msg": record.getMessage(),
-        }
-        extra = getattr(record, "fields", None)
-        if isinstance(extra, dict):
-            payload.update(extra)
-        return json.dumps(payload, ensure_ascii=False)
+from .logfile import JsonFormatter, attach_file_logging
 
 
 def configure_logging(level: str = "INFO") -> logging.Logger:
     handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter())
+    handler.setFormatter(JsonFormatter("api"))
     root = logging.getLogger("xploclone")
     root.handlers = [handler]
     root.setLevel(level)
     root.propagate = False
+    # Daily JSON files for the portal's Logs page (XPLOCLONE_LOG_DIR).
+    attach_file_logging(root, "api")
     return root
 
 

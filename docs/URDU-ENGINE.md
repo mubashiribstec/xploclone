@@ -70,9 +70,11 @@ medium, character error rate (a floor check only).
 | 14.3 s | 16 | **on** | 85 s | 95 s | 5.9 GB | 0.75 | 0.00 |
 
 What this means, in order of effect:
-1. **Turn on AVX2** (ESXi: the VM's EVC mode / CPU compatibility hides it;
-   set EVC to Haswell or newer, or disable EVC for the VM, then reboot):
-   3.6–3.8x faster, no quality cost.
+1. **AVX2** gives 3.6–3.8x, no quality cost — *if the host CPU has it*.
+   ESXi's EVC mode can hide AVX2 on a Haswell-or-newer host (raise EVC or
+   disable it for the VM, then reboot). **Correction 2026-12-07:** the owner's
+   host is a Xeon W3680 (Westmere, 2010), which has no AVX at all — no
+   setting can add it there; this gain needs newer hardware or a GPU.
 2. **Give the VM RAM**: Urdu with a 14 s clip peaks at 5.9 GB on its own;
    with English loaded too, 8 GB swaps — that is where 25 minutes comes
    from. 12 GB+ recommended.
@@ -112,9 +114,9 @@ Streaming (WebSocket) sends the first sentence on its own. Measured with a
 three-sentence Urdu text and the 14 s clip: first audio after 43 s, whole
 reply after 96 s.
 
-On the owner's VM (2 vCPUs, no AVX2) Urdu will be several times slower than
-this. That speed has not been measured. More vCPUs, plus AVX2 (ESXi EVC
-setting), help the most.
+On the owner's VM (2 vCPUs, Xeon W3680 without AVX) Urdu is several times
+slower than this (emulated: see "On a small VM" above). More vCPUs help;
+AVX2 needs a newer host CPU (the W3680 has none), or use a GPU host.
 
 **Not done yet: the blind test with your real voice.** Similarity against
 your own recording, judged by you and at least two native listeners, is still

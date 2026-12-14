@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui";
+import EngineCards from "@/components/EngineCards";
 
 type Health = {
   status?: string;
@@ -15,7 +16,29 @@ type Health = {
   voices?: Record<string, string>;
   // One synthesis slot per engine (audit P1-7): Urdu no longer blocks English.
   synthesis?: Record<"english" | "urdu", { busy: boolean; running: string | null; running_s: number; waiting: number }>;
+  // Per-language readiness with a reason (2026-12-07): "ready" alone said
+  // yes while the Urdu engine was unreachable.
+  readiness?: Record<"en" | "ur", { ready: boolean; reason: string }>;
+  engine_details?: {
+    en?: { engine?: string; revision?: string; loaded_in_s?: number | null };
+    ur?: {
+      workers?: number;
+      started_at?: string;
+      loaded_in_s?: number | null;
+      num_step?: number;
+      revision_loaded?: string | null;
+      current_job?: string | null;
+      rss_gb?: number | null;
+    } | null;
+  };
+  speed_s_per_char?: Record<string, number>;
 };
+
+function timeOf(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
+}
 
 // Health page: live API /health via the /api/health proxy, with a
 // working Refresh button and a last-checked timestamp.
@@ -24,6 +47,11 @@ export default function HealthPage() {
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   const [error, setError] = useState("");
   const [checkedAt, setCheckedAt] = useState("");
+  const [role, setRole] = useState<"admin" | "member" | "">("");
+  const [auto, setAuto] = useState(true);
+  const [restartMsg, setRestartMsg] = useState("");
+  const [restarting, setRestarting] = useState(false);
+  const [tick, setTick] = useState(0);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -35,6 +63,7 @@ export default function HealthPage() {
         throw new Error(typeof body?.detail === "string" ? body.detail : `API returned ${res.status}`);
       }
       setHealth((await res.json()) as Health);
+      setTick((t) => t + 1);
       setState("ok");
       setCheckedAt(new Date().toLocaleString());
     } catch (e) {
@@ -46,12 +75,39 @@ export default function HealthPage() {
 
   useEffect(() => {
     void load();
+    fetch("/api/me")
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d: { role?: "admin" | "member" }) => setRole(d.role ?? ""))
+      .catch(() => {});
   }, [load]);
+
+  useEffect(() => {
+    if (!auto) return;
+    const id = window.setInterval(() => void load(), 10_000);
+    return () => window.clearInterval(id);
+  }, [auto, load]);
+
+  async function restartUrdu() {
+    if (!window.confirm("Restart the Urdu engine? A running Urdu job is cancelled; loading takes about half a minute.")) return;
+    setRestarting(true);
+    setRestartMsg("");
+    try {
+      const r = await fetch("/api/engines/urdu/restart", { method: "POST" });
+      const d = await r.json().catch(() => ({}));
+      setRestartMsg(r.ok ? "Restarting… this page shows when it is ready again." : d?.detail?.message ?? `Failed (HTTP ${r.status}).`);
+    } catch {
+      setRestartMsg("Could not reach the server.");
+    } finally {
+      setRestarting(false);
+    }
+  }
+
+  const ur = health?.engine_details?.ur ?? null;
+  const urReady = health?.readiness?.ur;
 
   const rows: { label: string; value: string; tone?: "green" | "amber" | "grey" }[] = health
     ? [
         { label: "Liveness", value: health.status ?? "unknown", tone: health.status === "ok" ? "green" : "amber" },
-        { label: "Ready", value: health.ready === undefined ? "—" : health.ready ? "yes" : "no", tone: health.ready ? "green" : "amber" },
         { label: "Version", value: health.version ?? "—" },
         { label: "Device", value: health.device ?? "—" },
         { label: "Engine", value: health.engine ?? "—" },
@@ -84,9 +140,14 @@ export default function HealthPage() {
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Health</h1>
           <p className="mt-1 text-sm text-zinc-600">
             Live status from the API&apos;s <code className="rounded bg-zinc-100 px-1">GET /health</code>.
-            Liveness is always reported; readiness means an engine is loaded.
+            Liveness = the API process answers. Readiness is per language: that engine is loaded,
+            reachable, and its last generation did not fail.
           </p>
         </div>
+        <label className="flex items-center gap-2 text-sm text-zinc-600">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+          Refresh every 10 s
+        </label>
         <button
           type="button"
           onClick={() => void load()}
@@ -111,6 +172,56 @@ export default function HealthPage() {
           </button>
         </div>
       )}
+      {health?.readiness && (
+        <div className="mt-6 grid gap-4 sm:grid-cols-2">
+          {(["en", "ur"] as const).map((lang) => {
+            const r = health.readiness![lang];
+            return (
+              <div key={lang} className={`rounded-2xl border p-4 shadow-sm ${r.ready ? "border-emerald-200 bg-emerald-50" : "border-amber-200 bg-amber-50"}`}>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold">{lang === "en" ? "English" : "Urdu"} — ready?</span>
+                  <Badge tone={r.ready ? "green" : "amber"}>{r.ready ? "yes" : "no"}</Badge>
+                </div>
+                <p className="mt-1 text-sm text-zinc-700">{r.reason}</p>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {ur && (
+        <section className="mt-4 rounded-2xl border border-zinc-200 bg-white p-4 shadow-sm">
+          <p className="text-sm">
+            <strong>Urdu engine</strong> started at {timeOf(ur.started_at)}
+            {ur.loaded_in_s ? ` — model loaded in ${ur.loaded_in_s} s` : " — model loading…"}
+            {urReady ? ` — ${urReady.ready ? "ready" : urReady.reason}` : ""}
+          </p>
+          <p className="mt-1 font-mono text-xs text-zinc-500">
+            workers: {ur.workers ?? "?"} · decoding steps: {ur.num_step ?? "?"} · RAM: {ur.rss_gb ?? "?"} GB ·
+            {" "}running job: {ur.current_job ?? "none"} · revision {ur.revision_loaded?.slice(0, 7) ?? "—"}
+          </p>
+          {role === "admin" && (
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void restartUrdu()}
+                disabled={restarting}
+                className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-50"
+              >
+                {restarting ? "Restarting…" : "Restart Urdu engine"}
+              </button>
+              <span className="text-xs text-zinc-500">
+                Cancels a running Urdu job; the engine reloads (about half a minute). Use this instead of
+                killing processes on the server.
+              </span>
+            </div>
+          )}
+          {restartMsg && <p className="mt-2 text-sm text-zinc-700">{restartMsg}</p>}
+        </section>
+      )}
+
+      <EngineCards admin={role === "admin"} tick={tick} />
+
       {state === "loading" && !health ? (
         <p className="mt-6 text-sm text-zinc-500">Checking API health…</p>
       ) : (
@@ -129,8 +240,10 @@ export default function HealthPage() {
         )
       )}
       <p className="mt-6 text-sm text-zinc-600">
-        Docker / GPU status is not shown here — Docker builds and GPU inference are
-        still unverified in this environment (see docs/BUILD-LOG.md).
+        Docker / GPU status is not shown here — GPU inference is still unverified (see
+        docs/BUILD-LOG.md). The Urdu and Qwen engines listen only inside Docker (ports 8001 and
+        8002 are not published), so <code className="rounded bg-zinc-100 px-1">curl 127.0.0.1:8001</code> on the
+        server is expected to fail; this page asks it through the API.
       </p>
     </main>
   );

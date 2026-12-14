@@ -6,6 +6,9 @@
 #   .\install.ps1 -Lan                 # web UI reachable from other PCs (port 3000)
 #   .\install.ps1 -Urdu                # also install the Urdu engine (non-commercial weights)
 #   .\install.ps1 -NoUrdu              # turn the Urdu engine off again
+#   .\install.ps1 -Engines qwen3-tts   # add Qwen3-TTS, an optional 2nd English engine (~9 GB RAM in use)
+#   .\install.ps1 -NoQwen              # turn Qwen3-TTS off again
+#   .\install.ps1 -EngineEn qwen3-tts-1.7b  # default English engine (each job can still choose)
 #   .\install.ps1 -Voice my-us.wav     # add a recording of YOUR voice (US); -VoiceGb for GB
 #   .\install.ps1 -ResetPassword       # print a new web password
 #   .\install.ps1 -CheckOnly / -DryRun # change nothing
@@ -26,6 +29,9 @@ param(
   [switch]$Lan,
   [switch]$Urdu,
   [switch]$NoUrdu,
+  [string]$Engines = "",
+  [switch]$NoQwen,
+  [string]$EngineEn = "",
   [string]$Voice = "",
   [string]$VoiceGb = "",
   [switch]$ResetPassword,
@@ -90,7 +96,20 @@ function Get-Voices() {
   try { return Invoke-RestMethod "$Api/v1/voices" -TimeoutSec 5 } catch { return $null }
 }
 
+$Qwen = $false
+foreach ($e in ($Engines -split ",") | Where-Object { $_ }) {
+  switch ($e.Trim()) {
+    { $_ -in @("qwen3-tts", "qwen", "qwen3-tts-1.7b") } { $Qwen = $true }
+    { $_ -in @("urdu", "omnivoice") } { $Urdu = [switch]$true }
+    { $_ -like "chatterbox*" } { }
+    default { Die "Unknown engine: $e (known: qwen3-tts, urdu)" }
+  }
+}
 if ($Urdu -and $NoUrdu) { Die "Use -Urdu or -NoUrdu, not both." }
+if ($Qwen -and $NoQwen) { Die "Use -Engines qwen3-tts or -NoQwen, not both." }
+if ($EngineEn -and $EngineEn -notin @("chatterbox-nano", "chatterbox-turbo", "qwen3-tts-1.7b", "default")) {
+  Die "Unknown English engine: $EngineEn (chatterbox-nano, chatterbox-turbo, qwen3-tts-1.7b, default)"
+}
 foreach ($f in @($Voice, $VoiceGb)) {
   if ($f -and -not (Test-Path -LiteralPath $f -PathType Leaf)) { Die "Voice file not found: $f" }
   if ($f -and (Split-Path -Leaf $f).StartsWith("AUD-20261023")) {
@@ -152,7 +171,6 @@ if (-not (Test-Path .env)) {
     "XPLOCLONE_CHATTERBOX_NANO_REVISION=$NanoRevision",
     "XPLOCLONE_RATE_LIMIT_PER_MIN=60",
     "XPLOCLONE_QUEUE_MAX=10",
-    "XPLOCLONE_REQUEST_TIMEOUT_S=30",
     "XPLOCLONE_MAX_CHARS=5000",
     "XPLOCLONE_API_URL=http://localhost:8000",
     "XPLOCLONE_WEB_PASSWORD_HASH=$(Sha256Hex $webPassword)",
@@ -176,8 +194,15 @@ if ($ResetPassword -and -not $webPassword) {
   Set-EnvKey "XPLOCLONE_WEB_PASSWORD_HASH" (Sha256Hex $webPassword)
   Log "Web password reset."
 }
+$hadProfiles = [string](Get-EnvKey "COMPOSE_PROFILES")
+if (-not $Urdu -and -not $NoUrdu -and $hadProfiles -like "*urdu*") { $Urdu = [switch]$true }  # keep
+if (-not $Qwen -and -not $NoQwen -and $hadProfiles -like "*qwen*") { $Qwen = $true }  # keep
+if ($EngineEn -eq "qwen3-tts-1.7b" -and -not $Qwen) { Die "-EngineEn qwen3-tts-1.7b needs -Engines qwen3-tts" }
+$profiles = @()
+if ($Urdu) { $profiles += "urdu" }
+if ($Qwen) { $profiles += "qwen" }
+if ($profiles.Count -gt 0 -or $hadProfiles) { Set-EnvKey "COMPOSE_PROFILES" ($profiles -join ",") }
 if ($Urdu) {
-  Set-EnvKey "COMPOSE_PROFILES" "urdu"
   Set-EnvKey "XPLOCLONE_URDU_URL" "http://urdu:8001"
   Set-EnvKey "XPLOCLONE_URDU_THREADS" "$cores"
   # 8 decoding steps on a small CPU: about 2x faster, small similarity loss
@@ -186,16 +211,27 @@ if ($Urdu) {
   Set-EnvKey "XPLOCLONE_URDU_STEPS" $(if ($cores -le 2) { "8" } else { "16" })
   # Shared secret API <-> Urdu container (audit P2); kept if already set.
   if (-not (Get-EnvKey "XPLOCLONE_URDU_TOKEN")) { Set-EnvKey "XPLOCLONE_URDU_TOKEN" (HexSecret 32) }
-} elseif ((Get-EnvKey "COMPOSE_PROFILES") -like "*urdu*") {
-  if ($NoUrdu) {
-    Set-EnvKey "COMPOSE_PROFILES" ""
-    Set-EnvKey "XPLOCLONE_URDU_URL" ""
-    Log "Urdu engine turned off."
-    & docker @composeArgs --profile urdu stop urdu 2>$null | Out-Null
-    & docker @composeArgs --profile urdu rm -f urdu 2>$null | Out-Null
-  } else {
-    $Urdu = $true  # keep what an earlier run installed
-  }
+} elseif ($NoUrdu -and (Get-EnvKey "XPLOCLONE_URDU_URL")) {
+  Set-EnvKey "XPLOCLONE_URDU_URL" ""
+  Log "Urdu engine turned off."
+  & docker @composeArgs --profile urdu stop urdu 2>$null | Out-Null
+  & docker @composeArgs --profile urdu rm -f urdu 2>$null | Out-Null
+}
+if ($Qwen) {
+  Log "Qwen3-TTS: on (optional English engine, Apache-2.0). Chosen per job; never a fallback."
+  Set-EnvKey "XPLOCLONE_QWEN_URL" "http://qwen:8002"
+  Set-EnvKey "XPLOCLONE_QWEN_THREADS" "$cores"
+  if (-not (Get-EnvKey "XPLOCLONE_QWEN_TOKEN")) { Set-EnvKey "XPLOCLONE_QWEN_TOKEN" (HexSecret 32) }
+} elseif ($NoQwen -and (Get-EnvKey "XPLOCLONE_QWEN_URL")) {
+  Set-EnvKey "XPLOCLONE_QWEN_URL" ""
+  if ((Get-EnvKey "XPLOCLONE_ENGINE_EN") -like "qwen*") { Set-EnvKey "XPLOCLONE_ENGINE_EN" "" }
+  Log "Qwen3-TTS turned off."
+  & docker @composeArgs --profile qwen stop qwen 2>$null | Out-Null
+  & docker @composeArgs --profile qwen rm -f qwen 2>$null | Out-Null
+}
+if ($EngineEn) {
+  Set-EnvKey "XPLOCLONE_ENGINE_EN" $(if ($EngineEn -eq "default") { "" } else { $EngineEn })
+  Log "Default English engine: $EngineEn"
 }
 if ($Lan) {
   Set-EnvKey "XPLOCLONE_WEB_BIND" "0.0.0.0"
@@ -219,6 +255,7 @@ if (-not (Test-Path api\reference\.gitkeep)) { New-Item -ItemType File -Path api
 # --- build + start ----------------------------------------------------------------
 Log "Building and starting ($Mode mode). The first build downloads ~3 GB and can take 10-20 minutes..."
 if ($Urdu) { Log "  + Urdu engine image (another ~3 GB to download and build)." }
+if ($Qwen) { Log "  + Qwen3-TTS image (~3 GB); its 4.3 GB of weights download at the first Qwen job." }
 & docker @composeArgs up --build -d
 if ($LASTEXITCODE -ne 0) { Die "docker compose up failed (exit $LASTEXITCODE). Is Docker Desktop running?" }
 
