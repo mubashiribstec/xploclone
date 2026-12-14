@@ -36,7 +36,7 @@ services:
       # Logs page (2026-12-07): each service writes JSON lines to its own
       # volume; the API reads the others read-only. No Docker socket.
       XPLOCLONE_LOG_DIR: /app/logs
-      XPLOCLONE_LOG_DIRS: urdu=/logs-urdu,web=/logs-web
+      XPLOCLONE_LOG_DIRS: urdu=/logs-urdu,web=/logs-web,qwen=/logs-qwen
     volumes:
       # Reference recordings (git-ignored host folder). Read-write since
       # 2026-12-02 (the old read-only mount is gone): the owner can upload a recording of
@@ -47,6 +47,7 @@ services:
       - xploclone-logs-api:/app/logs
       - xploclone-logs-urdu:/logs-urdu:ro
       - xploclone-logs-web:/logs-web:ro
+      - xploclone-logs-qwen:/logs-qwen:ro
     ports:
       - "127.0.0.1:8000:8000"
     deploy:
@@ -149,6 +150,32 @@ services:
     mem_limit: ${XPLOCLONE_URDU_MEM_LIMIT:-9g}
     restart: unless-stopped
 
+  # Optional English engine (Qwen3-TTS 1.7B Base, CPU, Apache-2.0) — only
+  # with the "qwen" profile (install.sh --engines qwen3-tts writes
+  # COMPOSE_PROFILES and XPLOCLONE_QWEN_URL to .env). Chosen per job on the
+  # Generate page; never used as a fallback. The model loads on first use
+  # (not at startup), only with XPLOCLONE_QWEN_MIN_FREE_GB free, and is
+  # unloaded after XPLOCLONE_QWEN_IDLE_UNLOAD_S idle. No published port.
+  # See docs/ENGINES.md.
+  qwen:
+    profiles: ["qwen"]
+    build:
+      context: .
+      dockerfile: Dockerfile.qwen
+    image: xploclone-qwen:0.1.0
+    environment:
+      XPLOCLONE_QWEN_TOKEN: ${XPLOCLONE_QWEN_TOKEN:-}
+      XPLOCLONE_QWEN_THREADS: ${XPLOCLONE_QWEN_THREADS:-0}
+      XPLOCLONE_QWEN_MIN_FREE_GB: ${XPLOCLONE_QWEN_MIN_FREE_GB:-8}
+      XPLOCLONE_QWEN_IDLE_UNLOAD_S: ${XPLOCLONE_QWEN_IDLE_UNLOAD_S:-600}
+      XPLOCLONE_LOG_DIR: /app/logs
+    volumes:
+      - ./api/reference:/ref:ro
+      - xploclone-qwen-hf-cache:/app/.cache/huggingface
+      - xploclone-logs-qwen:/app/logs
+    mem_limit: ${XPLOCLONE_QWEN_MEM_LIMIT:-10g}
+    restart: unless-stopped
+
 volumes:
   xploclone-urdu-hf-cache:
   xploclone-library:
@@ -158,3 +185,5 @@ volumes:
   xploclone-logs-api:
   xploclone-logs-urdu:
   xploclone-logs-web:
+  xploclone-logs-qwen:
+  xploclone-qwen-hf-cache:

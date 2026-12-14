@@ -1,0 +1,38 @@
+# XploClone — optional English engine (Qwen3-TTS 1.7B Base, CPU).
+# Started only with the Compose profile "qwen" (install.sh --engines qwen3-tts).
+# Separate image because qwen-tts pins transformers 4.57.3 (Chatterbox and
+# OmniVoice need other versions). Weights (Apache-2.0, ~4.5 GB) download at
+# first USE into a volume, never into this image or the repo; the model is
+# loaded only when a job asks for it and unloaded when idle.
+# See docs/ENGINES.md.
+FROM python:3.12.3-slim-bookworm
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_NO_CACHE=1 \
+    HF_HOME=/app/.cache/huggingface \
+    NUMBA_CACHE_DIR=/tmp/numba-cache
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    curl ca-certificates ffmpeg libsndfile1 sox \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -r appuser -g 10001 && useradd -r -u 10001 -g appuser appuser \
+    && mkdir -p /app/.cache/huggingface /app/logs \
+    && chown -R appuser:appuser /app/.cache /app/logs
+
+COPY --from=ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 /uv /uvx /bin/
+
+WORKDIR /app
+COPY qwen_engine/requirements.txt ./qwen_engine/requirements.txt
+RUN uv pip install --system --python 3.12.3 \
+      --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match \
+      -r qwen_engine/requirements.txt
+
+COPY qwen_engine/ ./qwen_engine/
+
+USER appuser
+EXPOSE 8002
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8002/health || exit 1
+# One worker: one model in RAM, one generation at a time.
+CMD ["python", "-m", "uvicorn", "qwen_engine.server:app", "--host", "0.0.0.0", "--port", "8002", "--workers", "1"]

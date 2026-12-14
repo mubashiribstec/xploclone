@@ -48,10 +48,10 @@ def _model() -> FakeModule:
     return FakeModule("root", [FakeModule("llm", layers), LlamaBlock("b")])
 
 
-def test_both_copies_are_identical() -> None:
+def test_all_copies_are_identical() -> None:
     a = (ROOT / "api" / "cancel_hooks.py").read_text()
-    b = (ROOT / "urdu_engine" / "cancel_hooks.py").read_text()
-    assert a == b
+    for service in ("urdu_engine", "qwen_engine"):
+        assert (ROOT / service / "cancel_hooks.py").read_text() == a
 
 
 def test_install_hooks_layers_only_and_is_idempotent() -> None:

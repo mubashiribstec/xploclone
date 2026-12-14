@@ -14,10 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 ADMIN = {**AUTH, "X-XploClone-Role": "admin"}
 
 
-def test_both_copies_are_identical() -> None:
-    assert (ROOT / "api" / "logfile.py").read_text() == (
-        ROOT / "urdu_engine" / "logfile.py"
-    ).read_text()
+def test_all_copies_are_identical() -> None:
+    a = (ROOT / "api" / "logfile.py").read_text()
+    for service in ("urdu_engine", "qwen_engine"):
+        assert (ROOT / service / "logfile.py").read_text() == a
 
 
 def _write(tmp_path: Path, service: str) -> logging.Logger:

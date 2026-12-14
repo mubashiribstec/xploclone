@@ -44,6 +44,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from . import engines as engine_choice
 from . import logs_read as LOGS
 from . import takes as TAKES
 from . import users as USERS
@@ -56,6 +57,7 @@ from .config import SETTINGS
 from .engine import (
     CHUNK_DONE,
     CURRENT_JOB_ID,
+    ENGINE_CHOICE,
     ON_LOADED,
     REGISTRY,
     SYNTHESIS_CANCEL,
@@ -146,6 +148,8 @@ def _queue_for(voice_id: str) -> SynthesisQueue:
 AUDIO_CACHE = AudioCache(ttl_s=SETTINGS.cache_ttl_s, max_entries=SETTINGS.cache_max_entries)
 # Generated-audio library (api/library.py) + which library item each cached
 # result came from, so a cache hit can still be rated in the UI.
+# How often an open request marks its job as watched (api/jobs.py watchdog).
+WATCH_TOUCH_S = 5.0
 LIBRARY = Library(Path(SETTINGS.library_dir), SETTINGS.library_max_mb, SETTINGS.library_max_items)
 LIBRARY_IDS: OrderedDict[str, str] = OrderedDict()
 
@@ -178,6 +182,10 @@ class TTSRequest(BaseModel):
     # Portal jobs (2026-12-07): a client-chosen id to poll progress and
     # cancel (GET /v1/jobs/{id}, POST /v1/jobs/{id}/cancel). Optional.
     job_id: str | None = Field(None, max_length=64)
+    # Engine for this job (2026-12-07, "install many, use one at a time"):
+    # GET /v1/engines lists them. Omitted = the language's default
+    # (XPLOCLONE_ENGINE_EN / _UR). Never switched silently.
+    engine: str | None = Field(None, max_length=40)
 
 
 class RequestLoggingMiddleware:
@@ -779,6 +787,15 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         raise HTTPException(
             status_code=400, detail={"code": "bad_job_id", "message": "job_id: 8-64 hex/dash."}
         )
+    try:
+        engine_id = _resolve_engine(payload)
+    except engine_choice.EngineChoiceError as exc:
+        METRICS.record(payload.voice_id, "400", 0.0, error_code=exc.code)
+        raise HTTPException(
+            status_code=400, detail={"code": exc.code, "message": exc.message}
+        ) from exc
+    # Every later step of this request (labels, routing, library) reads it.
+    ENGINE_CHOICE.set(engine_id if engine_id == engine_choice.QWEN_ID else None)
     # Rate-limit on the token hash (m5) — not on the full "Bearer …"
     # header, so "Bearer" vs "bearer" spellings share one bucket.
     token = bearer_token(request) or ""
@@ -814,8 +831,14 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     # prosody fragment, so a "natural" request never gets a cached
     # "default" take.
     take_fragment = f"|take={payload.take}" if payload.take > 1 else ""
+    # Engine + its pinned revision are part of the key (2026-12-07): a new
+    # engine or new weights never serve audio made by the old ones.
+    engine_fragment = f"|engine={engine_id}@{engine_choice.ENGINES[engine_id].revision[:12]}"
     cache_key = AudioCache.key(
-        payload.voice_id, text, payload.format, prosody.cache_fragment() + take_fragment
+        payload.voice_id,
+        text,
+        payload.format,
+        prosody.cache_fragment() + take_fragment + engine_fragment,
     )
     cached_pcm = AUDIO_CACHE.get(cache_key)
     METRICS.record_cache(cached_pcm is not None)
@@ -844,7 +867,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             library_id=LIBRARY_IDS.get(cache_key),
         )  # fmt: skip
     queue = _queue_for(payload.voice_id)
-    engine_label = REGISTRY.engine_label(payload.voice_id)
+    engine_label = engine_id
     # Every generation is a job (2026-12-07): an id, real progress, Cancel.
     # A job_id from the portal means "watched": it survives a page reload
     # (the page polls it) and is cancelled when nobody polls it any more.
@@ -946,6 +969,35 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     return _job_response(job, payload, prosody, started)
 
 
+def _resolve_engine(payload: TTSRequest) -> str:
+    """The one engine this job uses. An explicit choice (or a non-built-in
+    default from .env) is checked strictly: unknown / wrong language / not
+    installed is a 400. The built-in defaults keep their own 503 messages
+    (e.g. "The Urdu engine is not installed")."""
+    lang = "ur" if is_urdu(payload.voice_id) else "en"
+    default = engine_choice.default_for(lang)
+    if payload.engine or default not in ("omnivoice", engine_choice.chatterbox_id()):
+        engine_id = engine_choice.resolve(
+            lang, payload.engine, REGISTRY.urdu.configured, REGISTRY.qwen.configured
+        )
+    else:
+        engine_id = default
+    if engine_id == engine_choice.QWEN_ID and _prosody_requested(payload):
+        raise engine_choice.EngineChoiceError(
+            "preset_not_supported",
+            "Style presets and sampling knobs apply to Chatterbox only; "
+            "Qwen3-TTS uses its own defaults. Remove them or choose Chatterbox.",
+        )
+    return engine_id
+
+
+def _prosody_requested(payload: TTSRequest) -> bool:
+    knobs = (payload.exaggeration, payload.cfg_weight, payload.temperature, payload.top_p,
+             payload.repetition_penalty)  # fmt: skip
+    presets = (payload.preset, payload.style)
+    return any(k is not None for k in knobs) or any(p not in (None, "", "default") for p in presets)
+
+
 async def _acquire_or_cancel(queue: SynthesisQueue, job: Job, label: str) -> bool | None:
     """Wait for the slot; None if the job was cancelled while waiting."""
     acquire = asyncio.ensure_future(queue.acquire(label))
@@ -966,15 +1018,26 @@ async def _acquire_or_cancel(queue: SynthesisQueue, job: Job, label: str) -> boo
 async def _watch_request(request: Request, job: Job) -> None:
     """While the HTTP request is open the job counts as watched. A plain API
     call (no job_id from the client) is cancelled when its client goes away,
-    as before; a portal job keeps running for its polling page."""
-    while True:
-        message = await request.receive()
-        if message.get("type") == "http.disconnect":
-            if not job.watched:
-                _cancel_job(job, "client_gone")
-            return
-        JOBS.touch(job)
-        await asyncio.sleep(0.5)
+    as before; a portal job keeps running for its polling page.
+
+    ``receive()`` blocks until the client sends something, and after the
+    body that is only the disconnect: so the job is touched on a timer while
+    the connection is open, not per message (bug found on the real path
+    2026-12-14: a connected API client's job was stopped as
+    "nobody_watching" after 60 s)."""
+    receive = asyncio.ensure_future(request.receive())
+    try:
+        while True:
+            JOBS.touch(job)
+            done, _ = await asyncio.wait({receive}, timeout=WATCH_TOUCH_S)
+            if receive in done:
+                if receive.result().get("type") == "http.disconnect":
+                    if not job.watched:
+                        _cancel_job(job, "client_gone")
+                    return
+                receive = asyncio.ensure_future(request.receive())
+    finally:
+        receive.cancel()
 
 
 def _cancel_job(job: Job, reason: str) -> bool:
@@ -988,6 +1051,10 @@ def _propagate_cancel(job: Job) -> None:
     if is_urdu(job.voice_id) and REGISTRY.urdu.configured:
         threading.Thread(
             target=REGISTRY.urdu.cancel, args=(job.job_id,), name="urdu-cancel", daemon=True
+        ).start()
+    elif job.engine == engine_choice.QWEN_ID and REGISTRY.qwen.configured:
+        threading.Thread(
+            target=REGISTRY.qwen.cancel, args=(job.job_id,), name="qwen-cancel", daemon=True
         ).start()
 
 
@@ -1259,6 +1326,7 @@ def _audio_response(
             "X-XploClone-Chars": str(len(payload.text)),
             "X-XploClone-Latency-Ms": f"{latency_ms:.1f}",
             "X-Watermark": REGISTRY.watermark_label(payload.voice_id),
+            "X-XploClone-Engine": REGISTRY.engine_label(payload.voice_id),
             "X-Cache": cache,
             "X-Take": str(payload.take),
             **({"X-Library-Id": library_id} if library_id else {}),
@@ -1432,11 +1500,18 @@ def _job_for(job_id: str, request: Request) -> Job:
 
 def _job_json(job: Job) -> dict[str, object]:
     # Inside one sentence, the Urdu service reports its own decoding progress.
-    if job.stage == "generating" and is_urdu(job.voice_id) and REGISTRY.urdu.configured:
-        remote = REGISTRY.urdu.progress(job.job_id)
+    service = None
+    if is_urdu(job.voice_id) and REGISTRY.urdu.configured:
+        service = REGISTRY.urdu
+    elif job.engine == engine_choice.QWEN_ID and REGISTRY.qwen.configured:
+        service = REGISTRY.qwen
+    if job.stage == "generating" and service is not None:
+        remote = service.progress(job.job_id)
         if remote and remote.get("state") == "generating":
             job.inner_fraction = float(remote.get("fraction") or 0.0)  # type: ignore[arg-type]
-            job.inner_detail = "decoding"
+            job.inner_detail = "decoding (estimate)" if remote.get("estimated") else "decoding"
+        elif remote and remote.get("state") == "loading":
+            job.inner_detail = "loading the engine"
     out = job.public(JOBS.speed)
     queue = _queue_for(job.voice_id)
     out["slot"] = queue.snapshot()
@@ -1507,9 +1582,66 @@ async def job_audio(job_id: str, request: Request) -> Response:
         media_type=media,
         headers={
             "X-Job-Id": job.job_id,
+            "X-XploClone-Engine": job.engine,
             **({"X-Library-Id": job.library_id} if job.library_id else {}),
         },
     )
+
+
+# ── Engines: list (2026-12-07) ─────────────────────────────────────────────
+
+
+def _engine_state(engine_id: str) -> str:
+    if engine_id == engine_choice.QWEN_ID:
+        return REGISTRY.qwen.state() if REGISTRY.qwen.configured else "not_installed"
+    if engine_id == "omnivoice":
+        return REGISTRY.urdu.state() if REGISTRY.urdu.configured else "not_installed"
+    if engine_id == engine_choice.chatterbox_id():
+        return REGISTRY.load_state
+    return "not_installed"
+
+
+def _engines_json() -> list[dict[str, object]]:
+    out = []
+    for engine_id, info in engine_choice.ENGINES.items():
+        ok, where = engine_choice.installed(
+            engine_id, REGISTRY.urdu.configured, REGISTRY.qwen.configured
+        )
+        item = info.public()
+        item.update(
+            installed=ok,
+            installed_detail=where,
+            state=_engine_state(engine_id) if ok else "not_installed",
+            default_for=[
+                lang for lang in info.languages if engine_choice.default_for(lang) == engine_id
+            ],
+            measured=engine_choice.MEASURED.get(engine_id, {}),
+        )
+        out.append(item)
+    return out
+
+
+@app.get("/v1/engines")
+async def list_engines(request: Request) -> dict[str, object]:
+    """Every engine this build knows, whether it is installed here, its
+    state, licence, watermark and measured cost. Choose one per job with
+    the ``engine`` field of POST /v1/tts. Never loads an engine."""
+    require_api_key(request)
+    return {"engines": await asyncio.to_thread(_engines_json)}
+
+
+@app.post("/v1/engines/qwen/unload")
+async def unload_qwen(request: Request) -> JSONResponse:
+    """Free the Qwen3-TTS RAM now (admin). The next Qwen job loads it again."""
+    try:
+        _admin_only(request)
+    except AccessDenied as exc:
+        return _denied(exc)
+    if not REGISTRY.qwen.configured:
+        return _denied(AccessDenied(409, "not_installed", "Qwen3-TTS is not installed."))
+    ok = await asyncio.to_thread(REGISTRY.qwen.unload)
+    logger.info("qwen unload requested", extra={"fields": {"ok": ok}})
+    return JSONResponse(status_code=200 if ok else 502, content={"unloaded": ok})
 
 
 # ── Engines: restart (admin) ───────────────────────────────────────────────
@@ -1556,7 +1688,7 @@ async def logs_list(
     except AccessDenied as exc:
         return _denied(exc)
     except ValueError:
-        return _denied(AccessDenied(400, "bad_service", "service: api, urdu or web."))
+        return _denied(AccessDenied(400, "bad_service", "service: api, urdu, qwen or web."))
     return JSONResponse(content=data)
 
 

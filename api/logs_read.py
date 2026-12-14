@@ -18,7 +18,7 @@ from typing import Any
 from .config import SETTINGS
 from .logfile import KEEP_DAYS
 
-SERVICES = ("api", "urdu", "web")
+SERVICES = ("api", "urdu", "qwen", "web")
 LEVELS = {"DEBUG": 10, "INFO": 20, "WARNING": 30, "ERROR": 40, "CRITICAL": 50}
 MAX_LINES = 2000
 

@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui";
 import JobProgress, { type JobStatus } from "@/components/JobProgress";
+import { type EngineInfo, engineName, enginesFor, langOf, stateText, takesPresets } from "@/components/engines";
 
 type Voice = {
   voice_id: string;
@@ -26,7 +27,10 @@ type HistoryEntry = {
   latency_ms: string;
   at: string;
   status?: "done" | "cancelled" | "error";
+  engine?: string;
 };
+
+type CompareResult = { engine: string; url: string; latency: string; watermark: string };
 
 // The running job survives a page reload (2026-12-07): its id and what it
 // was for are kept here, and the page resumes polling it.
@@ -148,6 +152,24 @@ function GenerateInner() {
   const voiceChosenRef = useRef(false);
   // Seconds since Generate was clicked: on a CPU a request can run for
   // minutes (Urdu especially), and a frozen button looked like a hang.
+  // Engines (2026-12-07): "" = the language's default engine. One job, one
+  // engine; Compare runs the same text on two engines, one after the other.
+  const [engines, setEngines] = useState<EngineInfo[]>([]);
+  const [engine, setEngine] = useState("");
+  const [compare, setCompare] = useState(false);
+  const [compareEngine, setCompareEngine] = useState("");
+  const [compareResults, setCompareResults] = useState<CompareResult[]>([]);
+  const compareRef = useRef(false);
+  const [lastFailedEngine, setLastFailedEngine] = useState<string | null>(null);
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await fetch("/api/engines", { cache: "no-store" });
+        if (r.ok) setEngines(((await r.json()).engines ?? []) as EngineInfo[]);
+      } catch {}
+    })();
+  }, []);
+
   const [elapsed, setElapsed] = useState(0);
   useEffect(() => {
     if (!busy) return;
@@ -299,6 +321,10 @@ function GenerateInner() {
     const latency = headers.get("X-XploClone-Latency-Ms") ?? "?";
     const returnedPreset = headers.get("X-XploClone-Preset") ?? preset;
     const watermark = headers.get("X-Watermark") ?? "perth-unverified";
+    const usedEngine = headers.get("X-XploClone-Engine") ?? "";
+    if (compareRef.current) {
+      setCompareResults((prev) => [...prev, { engine: usedEngine, url: URL.createObjectURL(blob), latency, watermark }]);
+    }
     setAudioMeta({
       size: blob.size,
       latency,
@@ -318,6 +344,7 @@ function GenerateInner() {
       latency_ms: latency,
       at: new Date().toISOString(),
       status: "done",
+      engine: usedEngine,
     });
   }
 
@@ -330,11 +357,16 @@ function GenerateInner() {
   // take 1 = the normal Generate; "Another take" asks for take N+1, which
   // the API treats as a NEW generation (the engines sample, so takes differ).
   // override: the "Test" buttons pass their own text and voice.
-  async function generate(take = 1, override?: { text: string; voiceId: string }) {
+  async function generate(
+    take = 1,
+    override?: { text?: string; voiceId?: string; engine?: string },
+  ): Promise<boolean> {
     const useText = override?.text ?? text;
     const useVoice = override?.voiceId ?? voiceId;
-    if (useText.trim().length === 0 || busy) return;
+    const useEngine = override?.engine ?? engine;
+    if (useText.trim().length === 0 || busy) return false;
     setError("");
+    setLastFailedEngine(null);
     setStatus("");
     setBusy(true);
     const jid = newJobId();
@@ -353,12 +385,18 @@ function GenerateInner() {
         body: JSON.stringify({
           voice_id: useVoice,
           text: useText,
-          preset,
-          exaggeration: knobs.exaggeration,
-          cfg_weight: knobs.cfgWeight,
-          temperature: knobs.temperature,
-          top_p: knobs.topP,
-          repetition_penalty: knobs.repetitionPenalty,
+          // Style presets are Chatterbox knobs: other engines refuse them.
+          ...(takesPresets(useEngine)
+            ? {
+                preset,
+                exaggeration: knobs.exaggeration,
+                cfg_weight: knobs.cfgWeight,
+                temperature: knobs.temperature,
+                top_p: knobs.topP,
+                repetition_penalty: knobs.repetitionPenalty,
+              }
+            : {}),
+          ...(useEngine ? { engine: useEngine } : {}),
           take,
           job_id: jid,
         }),
@@ -373,14 +411,17 @@ function GenerateInner() {
           addHistory({ text: useText, voice_id: useVoice, preset, chars: useText.length, latency_ms: "—", at: new Date().toISOString(), status: "cancelled" });
         } else {
           setError(message);
-          addHistory({ text: useText, voice_id: useVoice, preset, chars: useText.length, latency_ms: "—", at: new Date().toISOString(), status: "error" });
+          setLastFailedEngine(useEngine || "default");
+          addHistory({ text: useText, voice_id: useVoice, preset, chars: useText.length, latency_ms: "—", at: new Date().toISOString(), status: "error", engine: useEngine });
         }
-        return;
+        return false;
       }
       const blob = await res.blob();
       showResult(blob, res.headers, useText, useVoice, take);
+      return true;
     } catch {
       setError("Network error — is the API server running? Check the Health page.");
+      return false;
     } finally {
       setBusy(false);
       clearActive();
@@ -496,7 +537,40 @@ function GenerateInner() {
     void generate(1, { text: t, voiceId: v.voice_id });
   }
 
+  // Compare: the same text on two engines, one after the other (never at the
+  // same time: one engine runs at a time on this server).
+  async function runCompare() {
+    const pair = [engine || defaultEngine?.engine_id || "", compareEngine];
+    if (!pair[1] || pair[0] === pair[1]) return;
+    setCompareResults((prev) => {
+      prev.forEach((r) => URL.revokeObjectURL(r.url));
+      return [];
+    });
+    compareRef.current = true;
+    try {
+      for (const id of pair) {
+        const ok = await generate(1, { engine: id });
+        if (!ok) break;
+      }
+    } finally {
+      compareRef.current = false;
+    }
+  }
+
   const selected = voices.find((v) => v.voice_id === voiceId);
+  const voiceLang = langOf(selected?.language);
+  const langEngines = enginesFor(engines, voiceLang);
+  const installedEngines = langEngines.filter((e) => e.installed);
+  const defaultEngine = langEngines.find((e) => e.default_for.includes(voiceLang));
+  const chosenEngine = langEngines.find((e) => e.engine_id === (engine || defaultEngine?.engine_id));
+  const presetsApply = takesPresets(engine || defaultEngine?.engine_id || "");
+  const otherEngines = installedEngines.filter((e) => e.engine_id !== (engine || defaultEngine?.engine_id));
+  // A different language: the chosen engine may not speak it — back to the default.
+  useEffect(() => {
+    setEngine((cur) => (cur && !langEngines.some((e) => e.engine_id === cur) ? "" : cur));
+    setCompareEngine("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceLang, engines.length]);
   const urdu = voices.find((v) => v.language === "ur");
   // The API reports engine "omnivoice" for Urdu only when the Urdu engine
   // container is installed (install.sh --urdu).
@@ -527,6 +601,25 @@ function GenerateInner() {
       {error && (
         <div role="alert" className="fade-in mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
           <span>{error}</span>
+          {lastFailedEngine && otherEngines.length > 0 && (
+            <span className="flex flex-wrap gap-2">
+              {otherEngines.map((e) => (
+                <button
+                  key={e.engine_id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setEngine(e.engine_id);
+                    void generate(1, { engine: e.engine_id });
+                  }}
+                  className="rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-medium text-red-800 hover:bg-red-100 disabled:opacity-40"
+                  title="Nothing switches by itself: this runs the same text again on the engine you pick."
+                >
+                  Try with {engineName(e.engine_id)}
+                </button>
+              ))}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => void loadVoices()}
@@ -735,6 +828,28 @@ function GenerateInner() {
             </section>
           )}
 
+          {compareResults.length > 0 && (
+            <section aria-label="Engine comparison" className="fade-in rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
+              <h2 className="text-base font-semibold">Comparison — same text, same voice</h2>
+              <p className="mt-1 text-xs text-zinc-500">
+                Listen to both, then keep the one that sounds more like you. Each was made by one
+                engine only; both are saved in the Library.
+              </p>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                {compareResults.map((r) => (
+                  <div key={r.url} className="rounded-xl border border-zinc-200 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-medium">
+                      {engineName(r.engine)}
+                      <Badge tone="grey">Watermark: {r.watermark}</Badge>
+                    </div>
+                    <audio controls src={r.url} className="mt-3 w-full" />
+                    <p className="mt-2 text-xs text-zinc-500">Generated in {r.latency} ms</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section aria-labelledby="history-heading" className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 id="history-heading" className="text-base font-semibold">
@@ -879,11 +994,91 @@ function GenerateInner() {
             )}
           </section>
 
+          <section aria-labelledby="engine-heading" className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
+            <h2 id="engine-heading" className="text-base font-semibold">Engine</h2>
+            <p className="mt-1 text-xs text-zinc-500">
+              One engine per generation. If it fails you see why; nothing switches by itself.
+            </p>
+            <div className="mt-4 space-y-2" role="group" aria-label="Choose an engine">
+              {langEngines.map((e) => {
+                const active = (engine || defaultEngine?.engine_id) === e.engine_id;
+                const isDefault = e.default_for.includes(voiceLang);
+                return (
+                  <button
+                    key={e.engine_id}
+                    type="button"
+                    disabled={!e.installed || busy}
+                    aria-pressed={active}
+                    onClick={() => setEngine(isDefault ? "" : e.engine_id)}
+                    title={e.installed ? e.notes : `Not installed: ${e.installed_detail}`}
+                    className={`w-full rounded-xl border p-3 text-left text-sm ${
+                      active ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 bg-white hover:bg-zinc-50"
+                    } disabled:cursor-not-allowed disabled:opacity-50`}
+                  >
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="font-medium">{engineName(e.engine_id)}</span>
+                      {isDefault && <Badge tone="indigo">Default</Badge>}
+                    </span>
+                    <span className={`mt-1 block text-xs ${active ? "text-zinc-300" : "text-zinc-500"}`}>
+                      {e.installed ? stateText(e) : `not installed — ${e.installed_detail}`}
+                      {e.measured?.note ? ` · ${e.measured.note}` : ""}
+                      {!e.commercial_use ? " · non-commercial weights" : ""}
+                    </span>
+                  </button>
+                );
+              })}
+              {langEngines.length === 0 && <p className="text-sm text-zinc-500">Loading engines…</p>}
+            </div>
+            {otherEngines.length > 0 && (
+              <div className="mt-4 rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={compare} onChange={(ev) => setCompare(ev.target.checked)} />
+                  Compare two engines
+                </label>
+                {compare && (
+                  <div className="mt-2 space-y-2">
+                    <select
+                      value={compareEngine}
+                      onChange={(ev) => setCompareEngine(ev.target.value)}
+                      className="w-full rounded-lg border border-zinc-300 bg-white px-2 py-1.5 text-sm"
+                      aria-label="Second engine"
+                    >
+                      <option value="">Choose the second engine…</option>
+                      {otherEngines.map((e) => (
+                        <option key={e.engine_id} value={e.engine_id}>
+                          {engineName(e.engine_id)}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!compareEngine || busy || !canGenerate}
+                      onClick={() => void runCompare()}
+                      className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
+                    >
+                      Generate with both, one after the other
+                    </button>
+                    <p className="text-xs text-zinc-500">
+                      Runs {engineName(chosenEngine?.engine_id ?? "")} first, then the second engine.
+                      Cancel stops the one that is running.
+                    </p>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
           <section aria-labelledby="preset-heading" className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <h2 id="preset-heading" className="text-base font-semibold">Style preset</h2>
               {isCustom && <Badge tone="indigo">Custom</Badge>}
             </div>
+            {!presetsApply && (
+              <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-800">
+                Presets are Chatterbox settings. {engineName(engine)} uses its own defaults, so
+                they are not sent with this generation.
+              </p>
+            )}
             <div className="mt-4 grid grid-cols-2 gap-2" role="group" aria-label="Choose a style preset">
               {PRESETS.map((p) => (
                 <button

@@ -11,6 +11,7 @@ cards and the upstream LICENSE files.
 | `ResembleAI/chatterbox-turbo` @ `749d1c1` | English voices, GPU | MIT | MIT | Yes |
 | `ResembleAI/chatterbox-nano` @ `71ccd1d` | English voices, CPU | MIT | MIT | Yes |
 | `k2-fsa/OmniVoice` @ `3fc979d` | Urdu voice (optional `--urdu`) | Apache-2.0 | **CC-BY-NC-4.0**; audio tokenizer: Boson Higgs Audio 2 Community License | **No** |
+| `Qwen/Qwen3-TTS-12Hz-1.7B-Base` @ `fd4b254` | English voices, optional second engine (`--engines qwen3-tts`), chosen per job | Apache-2.0 (`qwen-tts` 0.1.1) | Apache-2.0 (re-checked 2026-12-07, not gated) | Yes |
 
 Libraries pulled from GitHub at pinned commits (LICENSE re-read at these
 commits 2026-12-03; Turbo and Nano model cards re-read at their pinned

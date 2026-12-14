@@ -10,6 +10,7 @@ type Line = { ts?: string; level?: string; msg?: string; job_id?: string; [k: st
 const SERVICES = [
   { id: "api", label: "API (8000)" },
   { id: "urdu", label: "Urdu (8001)" },
+  { id: "qwen", label: "Qwen (8002)" },
   { id: "web", label: "Web (3000)" },
 ] as const;
 const HIDE = new Set(["ts", "level", "msg", "logger", "service"]);

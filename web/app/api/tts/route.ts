@@ -43,6 +43,11 @@ export async function POST(req: Request) {
   if (typeof body.job_id === "string" && /^[0-9a-fA-F-]{8,64}$/.test(body.job_id)) {
     forward.job_id = body.job_id;
   }
+  // Engine for this one job (2026-12-07). The API checks it (unknown, wrong
+  // language or not installed -> 400) and never swaps it for another.
+  if (typeof body.engine === "string" && /^[a-z0-9.-]{1,40}$/.test(body.engine)) {
+    forward.engine = body.engine;
+  }
   let res;
   try {
     res = await postToApi(
@@ -93,6 +98,7 @@ export async function POST(req: Request) {
       "X-Take": h("X-Take"),
       "X-Library-Id": h("X-Library-Id"),
       "X-Job-Id": h("X-Job-Id"),
+      "X-XploClone-Engine": h("X-XploClone-Engine"),
     },
   });
 }

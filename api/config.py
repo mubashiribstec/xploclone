@@ -104,6 +104,13 @@ class Settings:
     urdu_timeout_s: int = _int_env("XPLOCLONE_URDU_TIMEOUT_S", 1800)
     # Shared secret sent to the Urdu container (audit P2). Never logged.
     urdu_token: str = os.environ.get("XPLOCLONE_URDU_TOKEN", "").strip()
+    # Optional English engine Qwen3-TTS (container profile "qwen",
+    # install.sh --engines qwen3-tts). Empty = not installed: choosing it is
+    # a 400, never a fallback. Loads on first use, so the first job waits
+    # for the load (~30 s measured) and, the very first time, the download.
+    qwen_url: str = os.environ.get("XPLOCLONE_QWEN_URL", "").strip().rstrip("/")
+    qwen_timeout_s: int = _int_env("XPLOCLONE_QWEN_TIMEOUT_S", 1800)
+    qwen_token: str = os.environ.get("XPLOCLONE_QWEN_TOKEN", "").strip()
     # Library of generated audio (api/library.py). MAX_MB=0 turns it off.
     library_dir: str = os.environ.get("XPLOCLONE_LIBRARY_DIR", "data/library")
     library_max_mb: int = _int_env("XPLOCLONE_LIBRARY_MAX_MB", 1024)

@@ -13,6 +13,13 @@
 #   bash install.sh --urdu       # add the Urdu engine (OmniVoice, CPU; +4.5 GB RAM,
 #                                #   +6 GB disk; weights are non-commercial only)
 #   bash install.sh --no-urdu    # turn the Urdu engine off again
+#   bash install.sh --engines qwen3-tts  # add Qwen3-TTS, an optional second
+#                                #   English engine (Apache-2.0; ~9 GB RAM while
+#                                #   in use, loaded only when a job asks for it)
+#   bash install.sh --no-qwen    # turn Qwen3-TTS off again
+#   bash install.sh --engine-en qwen3-tts-1.7b   # default English engine
+#                                #   (chatterbox-nano / -turbo or qwen3-tts-1.7b);
+#                                #   every job can still choose another one
 #   bash install.sh --reset-password  # new web password (prints it once)
 #   bash install.sh --yes        # never ask; answer yes (unattended installs)
 #   bash install.sh --check-only # preflight checks only, changes nothing
@@ -48,6 +55,8 @@ ASSUME_YES=0
 LAN=0
 RESET_PASSWORD=0
 URDU=""             # "" = keep the current choice, 1 = on, 0 = off
+QWEN=""             # same, for the optional Qwen3-TTS English engine
+ENGINE_EN=""        # default English engine ("" = keep / Chatterbox)
 VOICE_US=""
 VOICE_GB=""
 # Minimum Compose version: docker-compose.cpu.yml uses the `!reset` tag
@@ -66,7 +75,7 @@ warn() { printf '[xploclone] WARNING: %s\n' "$*" >&2; }
 die() { printf '[xploclone] ERROR: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'
   exit 0
 }
 
@@ -82,6 +91,26 @@ while [ $# -gt 0 ]; do
     --reset-password) RESET_PASSWORD=1 ;;
     --urdu) URDU=1 ;;
     --no-urdu) URDU=0 ;;
+    --engines)
+      [ $# -ge 2 ] || die "$1 needs a list, e.g. --engines qwen3-tts"
+      for e in $(printf '%s' "$2" | tr ',' ' '); do
+        case "$e" in
+          qwen3-tts|qwen|qwen3-tts-1.7b) QWEN=1 ;;
+          urdu|omnivoice) URDU=1 ;;
+          chatterbox|chatterbox-nano|chatterbox-turbo) ;;  # always installed
+          *) die "Unknown engine: $e (known: qwen3-tts, urdu)" ;;
+        esac
+      done
+      shift ;;
+    --no-qwen) QWEN=0 ;;
+    --engine-en)
+      [ $# -ge 2 ] || die "$1 needs an engine id"
+      case "$2" in
+        chatterbox-nano|chatterbox-turbo|qwen3-tts-1.7b) ENGINE_EN="$2" ;;
+        default) ENGINE_EN="-" ;;
+        *) die "Unknown English engine: $2 (chatterbox-nano, chatterbox-turbo, qwen3-tts-1.7b, default)" ;;
+      esac
+      shift ;;
     --voice|--voice-us)
       [ $# -ge 2 ] || die "$1 needs a file path"
       VOICE_US="$2"; shift ;;
@@ -220,6 +249,20 @@ if [ "$URDU" -eq 1 ]; then
     || warn "Urdu needs about 4.5 GB RAM on top of English (${MEM_GB:-?} GB here). 12 GB+ is comfortable; with 8 GB it may run out of memory."
   [ "${DISK_GB:-0}" -ge 10 ] 2>/dev/null \
     || warn "Urdu needs about 6 GB more disk (${DISK_GB:-?} GB free here)."
+fi
+# Qwen3-TTS: same rule — stays on once enabled.
+if [ -z "$QWEN" ]; then
+  if [ -f .env ] && grep -q '^COMPOSE_PROFILES=.*qwen' .env; then QWEN=1; else QWEN=0; fi
+fi
+if [ "$QWEN" -eq 1 ]; then
+  log "Qwen3-TTS: on (optional English engine, Apache-2.0). Chosen per job; never a fallback."
+  [ "${MEM_GB:-0}" -ge 16 ] 2>/dev/null \
+    || warn "Qwen3-TTS needs ~9 GB free RAM while it works (${MEM_GB:-?} GB here). It refuses to load, with that reason, when memory is short — e.g. while the Urdu engine holds its memory. 16 GB+ is comfortable."
+  [ "${DISK_GB:-0}" -ge 12 ] 2>/dev/null \
+    || warn "Qwen3-TTS needs about 8 GB more disk (${DISK_GB:-?} GB free here)."
+fi
+if [ "$ENGINE_EN" = "qwen3-tts-1.7b" ] && [ "$QWEN" -ne 1 ]; then
+  die "--engine-en qwen3-tts-1.7b needs the engine installed: add --engines qwen3-tts"
 fi
 if [ "$MODE" = "cpu" ]; then
   COMPOSE_FILES="-f docker-compose.yml -f docker-compose.cpu.yml"
@@ -404,8 +447,14 @@ if [ "$RESET_PASSWORD" -eq 1 ] && [ -z "$WEB_PASSWORD" ]; then
   set_env_key XPLOCLONE_WEB_PASSWORD_HASH "$(sha256_hex "$WEB_PASSWORD")"
   log "Web password reset."
 fi
+# Compose profiles: one per optional engine container.
+PROFILES=""
+[ "$URDU" -eq 1 ] && PROFILES="urdu"
+[ "$QWEN" -eq 1 ] && PROFILES="${PROFILES:+$PROFILES,}qwen"
+if [ -n "$PROFILES" ] || { [ -f .env ] && grep -q '^COMPOSE_PROFILES=.' .env; }; then
+  set_env_key COMPOSE_PROFILES "$PROFILES"
+fi
 if [ "$URDU" -eq 1 ]; then
-  set_env_key COMPOSE_PROFILES urdu
   set_env_key XPLOCLONE_URDU_URL http://urdu:8001
   set_env_key XPLOCLONE_URDU_THREADS "$CPU_CORES"
   # Decoding steps: 8 halves the time on a small CPU for a small loss in
@@ -423,13 +472,34 @@ if [ "$URDU" -eq 1 ]; then
     sed -i '/^XPLOCLONE_URDU_TOKEN=/d' .env
     printf 'XPLOCLONE_URDU_TOKEN=%s\n' "$(hex_secret 32)" >> .env
   fi
-elif [ -f .env ] && grep -q '^COMPOSE_PROFILES=.*urdu' .env; then
-  set_env_key COMPOSE_PROFILES ""
+elif [ -f .env ] && grep -q '^XPLOCLONE_URDU_URL=.' .env; then
   set_env_key XPLOCLONE_URDU_URL ""
   log "Urdu engine turned off."
   $COMPOSE --profile urdu stop urdu >/dev/null 2>&1 || true
   $COMPOSE --profile urdu rm -f urdu >/dev/null 2>&1 || true
 fi
+if [ "$QWEN" -eq 1 ]; then
+  set_env_key XPLOCLONE_QWEN_URL http://qwen:8002
+  set_env_key XPLOCLONE_QWEN_THREADS "$CPU_CORES"
+  if ! grep -q '^XPLOCLONE_QWEN_TOKEN=..' .env; then
+    sed -i '/^XPLOCLONE_QWEN_TOKEN=/d' .env
+    printf 'XPLOCLONE_QWEN_TOKEN=%s\n' "$(hex_secret 32)" >> .env
+  fi
+elif [ -f .env ] && grep -q '^XPLOCLONE_QWEN_URL=.' .env; then
+  set_env_key XPLOCLONE_QWEN_URL ""
+  log "Qwen3-TTS turned off."
+  $COMPOSE --profile qwen stop qwen >/dev/null 2>&1 || true
+  $COMPOSE --profile qwen rm -f qwen >/dev/null 2>&1 || true
+  if grep -q '^XPLOCLONE_ENGINE_EN=qwen' .env; then
+    set_env_key XPLOCLONE_ENGINE_EN ""
+    log "Default English engine is Chatterbox again."
+  fi
+fi
+case "$ENGINE_EN" in
+  "") ;;
+  -) set_env_key XPLOCLONE_ENGINE_EN "" ;;
+  *) set_env_key XPLOCLONE_ENGINE_EN "$ENGINE_EN"; log "Default English engine: $ENGINE_EN" ;;
+esac
 if [ "$LAN" -eq 1 ]; then
   set_env_key XPLOCLONE_WEB_BIND 0.0.0.0
   # Plain http on the LAN: browsers drop Secure cookies there (login loop).
@@ -468,6 +538,7 @@ $SUDO chmod 0770 api/reference
 # --- build + start -----------------------------------------------------------
 log "Building and starting ($MODE mode). The first build downloads ~3 GB and can take 10-20 minutes..."
 [ "$URDU" -eq 1 ] && log "  + Urdu engine image (another ~3 GB to download and build)."
+[ "$QWEN" -eq 1 ] && log "  + Qwen3-TTS image (~3 GB); its 4.3 GB of weights download at the first Qwen job."
 $COMPOSE up --build -d
 # Old build layers pile up with every rebuild; free them when disk is low.
 FREE_GB="$(df -Pk "$REPO_DIR" 2>/dev/null | awk 'NR==2 {printf "%d", $4 / 1048576}')"

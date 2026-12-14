@@ -48,6 +48,7 @@ from typing import Any
 from . import cancel_hooks
 from .audio import SAMPLE_RATE, float_samples_to_pcm16
 from .config import SETTINGS
+from .engines import QWEN_ID
 from .logging_config import logger
 from .prosody import (
     DEFAULT_PROSODY,
@@ -56,6 +57,7 @@ from .prosody import (
     ProsodySettings,
 )
 from .proxy_env import sanitise_no_proxy
+from .qwen_client import QwenEngine
 from .urdu_client import UrduEngine, UrduEngineError
 from .voices import URDU_VOICE_ID, all_voices, is_english, is_urdu
 
@@ -137,6 +139,9 @@ CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("xploclone_job_id", default=
 CHUNK_DONE: ContextVar[Any] = ContextVar("xploclone_chunk_done", default=None)
 #: Called once the engine is loaded and generation starts (job stage).
 ON_LOADED: ContextVar[Any] = ContextVar("xploclone_on_loaded", default=None)
+#: The engine chosen for this job (api/engines.py), e.g. "qwen3-tts-1.7b".
+#: None = the voice's default engine. One job, one engine, start to end.
+ENGINE_CHOICE: ContextVar[str | None] = ContextVar("xploclone_engine_choice", default=None)
 
 
 # ── Watermark labels, per engine (audit P0-1, 2026-12-03) ──────────────────
@@ -150,6 +155,10 @@ ON_LOADED: ContextVar[Any] = ContextVar("xploclone_on_loaded", default=None)
 #   perth-unverified  applied by the engine, survival not yet tested
 #   none              no marking — never present this audio as real speech
 WATERMARK_BY_ENGINE = {"nano": "perth-preserved", "turbo": "perth-unverified"}
+# Qwen3-TTS output is PerTh-marked by the API (_synthesise_qwen). Measured
+# 2026-12-14 on real Qwen output: 1.0 as-is, after 16 kHz, 8 kHz mu-law and
+# MP3 128k/64k; the unmarked Qwen control scored 0.0 (docs/BUILD-LOG.md).
+QWEN_WATERMARK = "perth-preserved"
 
 
 def _perth_watermarker() -> Any | None:
@@ -254,6 +263,13 @@ class EngineRegistry:
     urdu: UrduEngine = field(
         default_factory=lambda: UrduEngine(
             SETTINGS.urdu_url, SETTINGS.urdu_timeout_s, SETTINGS.urdu_token
+        )
+    )
+    # Optional English engine (qwen_engine/server.py). Off when
+    # XPLOCLONE_QWEN_URL is empty — then choosing it is a 400.
+    qwen: QwenEngine = field(
+        default_factory=lambda: QwenEngine(
+            SETTINGS.qwen_url, SETTINGS.qwen_timeout_s, SETTINGS.qwen_token
         )
     )
     _loading: bool = False
@@ -480,10 +496,16 @@ class EngineRegistry:
                     )
                 return
 
+    def _wants_qwen(self, voice_id: str) -> bool:
+        return is_english(voice_id) and ENGINE_CHOICE.get() == QWEN_ID
+
     def ensure_loaded(self, voice_id: str) -> None:
         """Validate voice/reference and load the engine, or raise 503."""
         if is_urdu(voice_id):
             self._ensure_urdu(voice_id)
+            return
+        if self._wants_qwen(voice_id):
+            self._ensure_qwen(voice_id)
             return
         if not is_english(voice_id):
             raise EngineUnavailable(voice_id, f"Unknown voice: {voice_id}")
@@ -521,6 +543,36 @@ class EngineRegistry:
                 f"The Urdu engine is {state.replace('_', ' ')}. Check the Health page.",
             )
 
+    def _ensure_qwen(self, voice_id: str) -> None:
+        if not self.qwen.configured:
+            raise EngineUnavailable(
+                voice_id, "Qwen3-TTS is not installed (install.sh --engines qwen3-tts)."
+            )
+        if not self.has_reference(voice_id):
+            raise EngineUnavailable(
+                voice_id, f"No recording for {voice_id} yet. Upload one on the Voices page."
+            )
+        ok, state = self.qwen.ready_to_run()
+        if not ok:
+            raise EngineUnavailable(
+                voice_id, f"The Qwen3-TTS engine is {state.replace('_', ' ')}. See Health."
+            )
+
+    def _synthesise_qwen(self, chunk: str, voice_id: str) -> bytes:
+        try:
+            pcm, sample_rate = self.qwen.synthesize_en(
+                chunk, ref_file=f"{voice_id}.wav", job_id=CURRENT_JOB_ID.get()
+            )
+        except UrduEngineError as exc:
+            if exc.code == "cancelled":
+                raise SynthesisCancelled(voice_id) from exc
+            raise EngineUnavailable(voice_id, f"Qwen3-TTS failed ({exc.code}): {exc}") from exc
+        if sample_rate != SAMPLE_RATE:
+            raise RuntimeError(f"Qwen engine returned {sample_rate} Hz, expected {SAMPLE_RATE}")
+        # Qwen3-TTS adds no watermark: PerTh is applied here, like Urdu.
+        marked = mark_pcm16(pcm, sample_rate)
+        return marked if marked is not None else pcm
+
     def _synthesise_urdu(self, chunk: str, voice_id: str = URDU_VOICE_ID) -> bytes:
         try:
             pcm, sample_rate = self.urdu.synthesize(
@@ -546,6 +598,8 @@ class EngineRegistry:
         if is_urdu(voice_id):
             # The web UI reads "omnivoice" as "Urdu engine installed".
             return "omnivoice" if self.urdu.configured else "omnivoice-not-installed"
+        if self._wants_qwen(voice_id):
+            return QWEN_ID
         return f"chatterbox-{self.engine_name}"
 
     def watermark_label(self, voice_id: str) -> str:
@@ -554,6 +608,8 @@ class EngineRegistry:
             # Measured after this change: PerTh-marked OmniVoice output scored
             # 1.0 as-is and through mu-law 8 kHz and MP3 (docs/BUILD-LOG.md).
             return "perth-preserved" if _perth_watermarker() is not None else "none"
+        if self._wants_qwen(voice_id):
+            return QWEN_WATERMARK if _perth_watermarker() is not None else "none"
         return WATERMARK_BY_ENGINE.get(self.engine_name, "perth-unverified")
 
     def _synthesise_one(
@@ -574,6 +630,8 @@ class EngineRegistry:
             # Urdu: its own engine. Style presets are Chatterbox sampling
             # knobs and do not apply here.
             return self._synthesise_urdu(chunk, voice_id)
+        if self._wants_qwen(voice_id):
+            return self._synthesise_qwen(chunk, voice_id)
         assert self._turbo is not None  # guaranteed by _ensure_loaded
         ref = str(self.reference_path(voice_id))
         # norm_loudness=True is EXPLICIT here (it is the default, but

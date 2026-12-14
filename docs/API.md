@@ -1,69 +1,74 @@
-# API Reference — XploClone (v0.1.0, Phase 1)
+# API Reference — XploClone (v0.1.0)
 
-Base URL (local): `http://127.0.0.1:8000`. The browser never calls
-this directly — the Next.js web UI proxies through its own
-`/api/*` routes server-side. Direct browser calls are not supported
-(no CORS middleware; `TrustedHostMiddleware` allows only
-localhost / 127.0.0.1 / api / web by default).
+Updated 2026-12-14. Base URL (local): `http://127.0.0.1:8000`. The browser
+never calls this directly — the Next.js web UI proxies through its own
+`/api/*` routes server-side. Direct browser calls are not supported (no CORS
+middleware; `TrustedHostMiddleware` allows only localhost / 127.0.0.1 / api /
+web by default). Engine containers (Urdu :8001, Qwen :8002) are internal and
+not published.
 
-Auth: `POST /v1/tts` needs `Authorization: Bearer <API key>`.
-The server stores only the SHA-256 hash (`XPLOCLONE_API_KEY_HASH`).
-Wrong / missing key → 401. No key hash configured and dev mode off →
-503 `auth_not_configured`.
+**Auth.** Every `/v1/*` call needs `Authorization: Bearer <API key>` (the
+server stores only its SHA-256, `XPLOCLONE_API_KEY_HASH`). Wrong / missing key
+→ 401; no key hash and dev mode off → 503 `auth_not_configured`.
 
-Limits: max 5,000 chars/request, 60 req/min per key, 1 concurrent
-synthesis per language (English and Urdu have separate slots;
-FIFO queue max 10 per engine slot; a request waits up to 30 s on GPU, 15 min on CPU (`XPLOCLONE_REQUEST_TIMEOUT_S`) → 503 `engine_busy`).
+**Who is calling.** The web UI adds the logged-in person:
+`X-XploClone-User: <name>` and `X-XploClone-Role: admin|member`. A call
+without them is an integration using the owner's key and acts as the admin.
+Rules (`api/access.py`): only a voice's **owner** may use it (generate,
+record, upload, export, hear its library) — the admin cannot use a member's
+voice either; the admin may list and delete everyone's voices.
+
+**Limits.** 5,000 chars per request, 60 req/min per key, one synthesis at a
+time per language (English and Urdu have separate slots; Qwen shares the
+English slot), FIFO queue max 10. Time limits are in `api/config.py` (queue
+wait 15 min on CPU / 30 s on GPU; a sentence may take max(300 s, 15 s per
+character) on CPU until this host's speed is measured, then 4× the measured
+rate; a whole job 30 min CPU / 5 min GPU).
+
+## Contents
+
+- Health & metrics: `GET /health`, `GET /metrics`
+- Speech: `POST /v1/tts`, jobs (`/v1/jobs…`), engines (`/v1/engines…`)
+- Voices: list / create / delete, recordings (clips + selection), Record-page
+  prompts and takes
+- Library, users, logs, web proxy routes
 
 ## GET /health — public
 
-Liveness + readiness. Always answers `status: ok` even during a
-synthesis; `ready` is true only when an English voice is loaded.
+Liveness + readiness **per language**. Always answers `status: ok` while the
+process runs (also during a synthesis). Never loads an engine.
 
-```bash
-curl localhost:8000/health
-```
 ```json
 {
-  "status": "ok", "ready": false, "version": "0.1.0",
-  "engines": {"en": "unavailable", "ur": "unavailable"},
-  "voices": {"mubashir-en-us": "unavailable", "mubashir-en-gb": "unavailable", "mubashir-ur": "unavailable"},
-  "device": "cuda", "engine": "turbo",
-  "chatterbox_revision": "749d1c1a46eb10492095d68fbcf55691ccf137cd",
-  "chatterbox_revision_resolved": null
+  "status": "ok", "ready": true, "version": "0.1.0",
+  "device": "cpu", "engine": "nano",
+  "engines": {"en": "loaded", "ur": "loaded"},
+  "voices": {"mubashir-en-us": "loaded", "mubashir-en-gb": "unavailable", "mubashir-ur": "loaded"},
+  "readiness": {"en": {"ready": true, "reason": "English engine loaded"},
+                "ur": {"ready": false, "reason": "Last Urdu generation failed: ..."}},
+  "engine_details": {"en": {"engine": "chatterbox-nano", "revision": "71ccd1d…", "loaded_in_s": 12.3},
+                     "ur": {"workers": 1, "started_at": "…", "loaded_in_s": 42.5, "num_step": 16,
+                            "revision_loaded": "3fc979d…", "current_job": null, "rss_gb": 1.1}},
+  "synthesis": {"english": {"busy": false, "running": null, "running_s": 0, "waiting": 0},
+                "urdu": {"busy": true, "running": "mubashir-ur (80 chars)", "running_s": 79.4, "waiting": 0}},
+  "speed_s_per_char": {"omnivoice": 11.6},
+  "chatterbox_revision": "749d1c1…", "chatterbox_revision_resolved": null
 }
 ```
-`engine` is `turbo` or `nano`; `chatterbox_revision_resolved` is the
-commit actually loaded (null until loaded; for Nano it may be an
-unpinned commit — pin it before Gate 1).
+
+`readiness.<lang>.ready` is true only when that language's engine is loaded,
+reachable and its last generation did not fail; `reason` says why not.
+`speed_s_per_char` is this server's measured speed (drives ETA and timeouts).
 
 ## GET /metrics — public
 
 Prometheus text: `xploclone_requests_total{voice_id,status}`,
 `xploclone_chars_total`, `xploclone_latency_ms_p50/p95`,
 `xploclone_errors_total{voice_id,code}`,
-`xploclone_audio_cache_hits/misses`, `uptime_seconds`.
-Counters reset on restart (Phase 5). No secrets, no text, no audio.
+`xploclone_audio_cache_hits/misses`, `uptime_seconds`. Counters reset on
+restart. No secrets, no text, no audio.
 
-```bash
-curl localhost:8000/metrics
-```
-
-## GET /v1/voices — public
-
-Returns exactly the 3 hardcoded voices, with `loaded` / `unavailable`
-per voice. There is no create/delete/upload endpoint.
-
-```bash
-curl localhost:8000/v1/voices
-```
-```json
-{"voices": [{"voice_id": "mubashir-en-gb", "language": "en-GB", "accent": "GB",
-"engine": "chatterbox-turbo", "status": "unavailable",
-"description": "Mubashir Ali, English, British accent."}]}
-```
-
-## POST /v1/tts — Bearer key required
+## POST /v1/tts
 
 ```bash
 curl -X POST localhost:8000/v1/tts \
@@ -73,24 +78,30 @@ curl -X POST localhost:8000/v1/tts \
   --output out.wav
 ```
 
-Request JSON:
-
 | Field | Type | Notes |
 |---|---|---|
-| `voice_id` | string, required | `mubashir-en-us` \| `mubashir-en-gb` \| `mubashir-ur` |
-| `text` | string, required | 1–5,000 chars (after normalisation, empty → 400) |
-| `format` | string, default `wav` | `wav` \| `pcm16` (mp3 → 400 `unsupported_format`) |
-| `preset` | string, default `default` | `default` \| `natural` \| `warm` \| `firm` — human-voice style (see below) |
-| `style` | string, optional | Alias for `preset` (either may be sent, not two different values) |
-| `exaggeration` | number 0.0–1.0, optional | Overrides the preset. Accepted + logged, but **Turbo ignores it** (see below) |
-| `cfg_weight` | number 0.0–1.0, optional | Overrides the preset. Accepted + logged, but **Turbo ignores it** (see below) |
-| `temperature` | number 0.1–1.5, optional | Overrides the preset (this one Turbo honours) |
-| `top_p` | number 0.05–1.0, optional | Overrides the preset (Turbo honours it) |
-| `repetition_penalty` | number 1.0–2.0, optional | Overrides the preset (Turbo honours it) |
+| `voice_id` | string, required | a voice from `GET /v1/voices` that you own |
+| `text` | string, required | 1–5,000 chars (empty after normalisation → 400) |
+| `format` | `wav` (default) \| `pcm16` | `pcm16` streams sentence by sentence (mp3 → 400) |
+| `engine` | string, optional | engine for this job (`GET /v1/engines`); omitted = the language default (`XPLOCLONE_ENGINE_EN` / `_UR`). Never switched silently — see `docs/ENGINES.md` |
+| `job_id` | string, optional | 8–64 hex/dash, chosen by the client. Makes this a **watched job**: poll `GET /v1/jobs/{id}`, cancel with `POST /v1/jobs/{id}/cancel`; it survives the client's reload (fetch the audio from `/v1/jobs/{id}/audio`) and is stopped when nobody polls it for 60 s and no request waits on it |
+| `take` | int 1–10, default 1 | take N is a new generation (the engines sample), not a cache hit of take 1 |
+| `preset` / `style` | string | `default` \| `natural` \| `warm` \| `firm` — Chatterbox only |
+| `exaggeration`, `cfg_weight` | 0.0–1.0 | accepted + logged, **ignored by Turbo/Nano** (see below) |
+| `temperature` 0.1–1.5, `top_p` 0.05–1.0, `repetition_penalty` 1.0–2.0 | number | override the preset (Chatterbox honours them) |
 
-Out-of-range knobs are Pydantic 422s; an unknown preset is 400
-`invalid_preset`. Explicit knobs override the preset; the preset
-supplies the rest.
+Without `job_id` the call is a plain API call: if the client disconnects, the
+job is stopped (inside the model) and counted as `499 client_disconnected`.
+
+**Response headers:** `X-XploClone-Voice`, `X-XploClone-Engine` (the engine
+that made this audio), `X-XploClone-Chars`, `X-XploClone-Latency-Ms`,
+`X-Watermark` (what is true about the marking of this engine's output:
+`perth-preserved` = applied and survival measured, `perth-unverified` =
+applied, survival not measured, `none`), `X-Cache` (`hit`/`miss`; the key
+includes voice, text, format, prosody, take, engine and its pinned revision),
+`X-Take`, `X-Job-Id`, `X-Library-Id` (when saved to the library),
+`X-XploClone-Preset`, `X-Prosody-Exaggeration-Effective`,
+`X-Prosody-Cfg-Effective`, `X-Request-Id`.
 
 ### Prosody presets — what they actually do (read this first)
 
@@ -166,11 +177,19 @@ synthesis entirely and returns `X-Cache: hit`.
 
 | Status | Code | Meaning |
 |---|---|---|
-| 400 | `unknown_voice` | voice_id is not one of the 3 |
+| 400 | `unknown_voice` | no such voice_id |
 | 400 | `text_too_long` | text > 5,000 chars |
 | 400 | `empty_text` | text empty after normalisation |
 | 400 | `unsupported_format` | format is not wav/pcm16 |
 | 400 | `invalid_preset` | unknown preset, preset/style conflict, or out-of-range knob (bypassing Pydantic) |
+| 400 | `unknown_engine` / `engine_language` / `engine_not_installed` | the `engine` field names no engine, one that does not speak this voice's language, or one not installed here — never replaced by another |
+| 400 | `preset_not_supported` | style presets / knobs sent with a non-Chatterbox engine |
+| 400 | `bad_job_id` | `job_id` is not 8–64 hex / dash characters |
+| 403 | `not_your_voice` / `needs_consent` | only a voice's owner may use it; a new voice is unusable until its consent statement is recorded |
+| 409 | `cancelled` | the job was cancelled (by you, or because nobody watched it any more) |
+| 409 | `job_running` | a job with this `job_id` is already running |
+| 499 | `client_disconnected` | (metrics only) a plain API call whose client left; its job was stopped |
+| 504 | `sentence_timeout` / `job_timeout` | a sentence or the whole job exceeded its time limit; stopped inside the model |
 | 422 | — | out-of-range prosody knob (`exaggeration`/`cfg_weight` 0–1, `temperature` 0.1–1.5, `top_p` 0.05–1, `repetition_penalty` 1–2) |
 | 401 | — | missing / invalid API key |
 | 429 | `rate_limited` | 60 req/min per key (Retry-After header) |
@@ -197,10 +216,81 @@ The failure is recorded server-side as a `503` with code
 `synthesis_failed` / `engine_unavailable` in `/metrics`. Tested on a real
 uvicorn server in `tests/test_streaming_cpu.py`.
 
+## Jobs — progress, cancel, resume
+
+Every generation is a job. Only its owner (or the admin) can see or cancel it.
+
+| Call | What it does |
+|---|---|
+| `GET /v1/jobs` | your running jobs (a reloaded page resumes the first) |
+| `GET /v1/jobs/{id}` | stage (`queued`, `loading`, `generating`, `encoding`, `done`, `error`, `cancelled`), `percent` (finished parts + the engine's own decoding progress; 100 only when done), `sentence` / `sentences`, `inner.fraction` + `inner.detail` (`decoding`, `decoding (estimate)` for Qwen), `eta_s` (null = `estimating`, from this server's measured speed), `queue.position` / `queue.holder`, `sentence_timeout_s`, `error`, `cancel_reason`. Polling keeps a watched job alive |
+| `POST /v1/jobs/{id}/cancel` (alias `POST /v1/tts/{id}/cancel`) | stop it: while queued, between sentences, and **inside the running model call** (also inside the Urdu / Qwen service). Frees the slot; nothing is restarted or killed. The waiting request gets `409 cancelled` |
+| `GET /v1/jobs/{id}/audio` | the finished audio of a watched job (headers `X-Job-Id`, `X-XploClone-Engine`, `X-Library-Id`) |
+
+## Engines
+
+| Call | What it does |
+|---|---|
+| `GET /v1/engines` | every engine this build knows: `engine_id`, `languages`, licences, `commercial_use`, pinned `revision`, `watermark`, `installed` + `installed_detail`, `state` (`loaded`, `not_loaded` = loads on first use, `loading`, `failed`, `unreachable`, `not_installed`), `default_for`, `measured` (host, rtf, ram_gb, load_s, note). Never loads anything |
+| `POST /v1/engines/urdu/restart` | admin: cancels Urdu jobs, the Urdu service exits and Docker starts the same container again (no Docker socket, no kill) |
+| `POST /v1/engines/qwen/unload` | admin: free the Qwen3-TTS memory now; the next Qwen job loads it again |
+
+## Voices
+
+| Call | What it does |
+|---|---|
+| `GET /v1/voices` | without a key: the built-in voices (public). With it: your own voices with `status` (`loaded`, `unavailable`, `needs_consent`) and `reason` (`no_recording`, `no_transcript`, `engine_not_installed`, `engine_loading`, …); admin `?all=1` lists everyone's voices (friends' voices are listed, not hidden — listing is not using) |
+| `POST /v1/voices` `{"person", "variant": "en-us"\|"en-gb"\|"ur"}` | a new voice for the caller (max 6 per person, 40 in total); unusable until its consent statement is recorded on the Record page |
+| `DELETE /v1/voices/{id}` | delete a voice and everything recorded or generated with it (owner, or admin for members' voices) |
+| `PUT /v1/voices/{id}/reference` | upload a recording (raw body, any format ffmpeg reads). Headers: `X-Own-Voice-Confirmed: true` (required), `X-Upload-Filename` (optional; `AUD-20261023*` files are refused), `X-Reference-Transcript` (URL-encoded; **required for Urdu**: exactly what is said). It is added to the voice's recordings; the first one becomes active, a later cleaner one is only **suggested** |
+| `GET /v1/voices/{id}/clips` | recordings with scores, `selection` (`mode`, `active`, `suggested`, `previous_active`) |
+| `DELETE /v1/voices/{id}/clips/{clip}` | remove a recording (if it was active, the best remaining one becomes active) |
+| `POST /v1/voices/{id}/selection` `{"mode": "auto"\|"pinned"\|"accept", "clip_id"?}` | `auto` keeps the active clip and suggests a cleaner one; `pinned` always uses `clip_id`; `accept` switches to the suggested (or given) clip — the owner's explicit approval of a voice change. Every change is logged |
+| `GET /v1/voices/{id}/clips/{clip}/audio` | listen to a recording (`clip` = `active` for the reference in use) |
+| `GET /v1/voices/{id}/prompts` | Record page: what to read, in order (consent statement first), each with its take |
+| `PUT /v1/voices/{id}/takes/{prompt}` | save the take for one prompt (raw body; `X-Own-Voice-Confirmed: true`) |
+| `GET` / `DELETE /v1/voices/{id}/takes/{prompt}` (`…/audio` to listen) | hear or remove a take |
+| `POST /v1/voices/{id}/takes/use-as-reference` | join the cleanest takes into one recording and make it the active reference |
+| `GET /v1/voices/{id}/takes/export` | every take + `metadata.csv` as a zip (a fine-tuning set) |
+
+## Library
+
+| Call | What it does |
+|---|---|
+| `GET /v1/library?voice_id=&limit=` | generated audio kept on the server, newest first — your own voices only; `bytes_used` counts only what you can see |
+| `GET /v1/library/summary` | likes / dislikes per voice and preset |
+| `GET /v1/library/{id}/audio` | the WAV |
+| `PATCH /v1/library/{id}` `{"rating": -1\|0\|1}` | 👍 / 👎 |
+| `DELETE /v1/library/{id}` | delete it |
+
+Each item records voice, text, preset, take, engine, watermark and the
+reference clip used. Limits: `XPLOCLONE_LIBRARY_MAX_MB` (1024) /
+`_MAX_ITEMS` (1000), oldest first (unrated and disliked before liked).
+
+## Users (friends' logins)
+
+| Call | What it does |
+|---|---|
+| `POST /v1/auth/verify` `{"username", "password"}` | the web login checks a member's password (the admin's password is checked by the web UI itself) |
+| `GET /v1/users`, `POST /v1/users` `{"username", "password"}` | admin: list / add members |
+| `POST /v1/users/{name}/password` `{"password"}` | admin resets anyone's; a member changes their own |
+| `DELETE /v1/users/{name}` | admin: remove a login AND its voices, recordings and generated audio |
+
+## Logs (admin)
+
+`GET /v1/logs?service=api|urdu|qwen|web&level=&job_id=&q=&limit=200&health=false`
+returns the newest JSON log lines of one service (daily files, 7 days kept;
+`/health` request lines hidden unless `health=true`). Lines never contain the
+spoken text, passwords or keys. `GET /v1/logs/download?service=&day=YYYY-MM-DD`
+returns one day's file.
+
 ## Web UI proxy routes (Next.js, login-gated)
 
-`POST /api/auth/login`, `POST /api/auth/logout`,
-`GET /api/voices`, `POST /api/tts` — same contract as the API, but
-through a server-side session (60 req/min per session). Unauthenticated
-→ 401 JSON for `/api/*`, 307 to `/login` for pages. See
-`docs/USER-GUIDE.md`.
+The pages call `/api/*` on the web server, which forwards to the API with the
+key and the logged-in person (session cookie; rate-limited per session).
+Unauthenticated → 401 JSON for `/api/*`, 307 to `/login` for pages. Main
+routes: `/api/auth/login|logout`, `/api/me`, `/api/tts` (forwards `job_id`
+and `engine`), `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/cancel`,
+`/api/jobs/{id}/audio`, `/api/engines`, `/api/engines/qwen/unload`,
+`/api/engines/urdu/restart`, `/api/voices…`, `/api/library…`, `/api/users…`,
+`/api/logs`, `/api/logs/download`, `/api/health`. See `docs/USER-GUIDE.md`.

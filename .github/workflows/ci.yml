@@ -94,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        dockerfile: [Dockerfile.cpu, Dockerfile.web, Dockerfile.urdu, Dockerfile.api]
+        dockerfile: [Dockerfile.cpu, Dockerfile.web, Dockerfile.urdu, Dockerfile.qwen, Dockerfile.api]
     steps:
       - uses: actions/checkout@v4
       - name: Free disk space (CUDA / torch layers are several GB)

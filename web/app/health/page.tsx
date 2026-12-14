@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui";
+import EngineCards from "@/components/EngineCards";
 
 type Health = {
   status?: string;
@@ -50,6 +51,7 @@ export default function HealthPage() {
   const [auto, setAuto] = useState(true);
   const [restartMsg, setRestartMsg] = useState("");
   const [restarting, setRestarting] = useState(false);
+  const [tick, setTick] = useState(0);
 
   const load = useCallback(async () => {
     setState("loading");
@@ -61,6 +63,7 @@ export default function HealthPage() {
         throw new Error(typeof body?.detail === "string" ? body.detail : `API returned ${res.status}`);
       }
       setHealth((await res.json()) as Health);
+      setTick((t) => t + 1);
       setState("ok");
       setCheckedAt(new Date().toLocaleString());
     } catch (e) {
@@ -217,6 +220,8 @@ export default function HealthPage() {
         </section>
       )}
 
+      <EngineCards admin={role === "admin"} tick={tick} />
+
       {state === "loading" && !health ? (
         <p className="mt-6 text-sm text-zinc-500">Checking API health…</p>
       ) : (
@@ -236,8 +241,8 @@ export default function HealthPage() {
       )}
       <p className="mt-6 text-sm text-zinc-600">
         Docker / GPU status is not shown here — GPU inference is still unverified (see
-        docs/BUILD-LOG.md). The Urdu engine listens only inside Docker (port 8001 is not
-        published), so <code className="rounded bg-zinc-100 px-1">curl 127.0.0.1:8001</code> on the
+        docs/BUILD-LOG.md). The Urdu and Qwen engines listen only inside Docker (ports 8001 and
+        8002 are not published), so <code className="rounded bg-zinc-100 px-1">curl 127.0.0.1:8001</code> on the
         server is expected to fail; this page asks it through the API.
       </p>
     </main>

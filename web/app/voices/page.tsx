@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui";
+import EngineMatrix from "@/components/EngineMatrix";
 
 type Voice = {
   voice_id: string;
@@ -611,6 +612,7 @@ export default function VoicesPage() {
         engine (see{" "}
         <code className="rounded bg-zinc-100 px-1">docs/URDU-ENGINE.md</code>).
       </p>
+      <EngineMatrix />
     </main>
   );
 }

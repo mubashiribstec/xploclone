@@ -334,3 +334,40 @@ def test_job_dataclass_defaults() -> None:
     job = Job(job_id="abcdef12", owner="a", voice_id="v", engine="e", chars=0, sentence_chars=[0])
     assert isinstance(job.cancel, threading.Event)
     assert job.public(SpeedModel())["stage"] == "queued"
+
+
+def test_open_request_keeps_job_watched(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Regression (real path 2026-12-14): after the body, receive() blocks
+    until disconnect, so the watcher must touch the job on a timer. A client
+    that stays connected must never be cancelled as "nobody_watching"."""
+    import api.main as main
+
+    monkeypatch.setattr(main, "WATCH_TOUCH_S", 0.05)
+    job = JobStore().create(
+        job_id=uuid.uuid4().hex,
+        owner="admin",
+        voice_id="mubashir-en-us",
+        engine="x",
+        sentence_chars=[1],
+        watched=True,
+    )
+
+    async def run() -> tuple[float, bool]:
+        gone = asyncio.Event()
+
+        async def receive() -> dict[str, str]:
+            await gone.wait()
+            return {"type": "http.disconnect"}
+
+        request = types.SimpleNamespace(receive=receive)
+        job.last_seen = 0.0
+        task = asyncio.create_task(main._watch_request(request, job))  # type: ignore[arg-type]
+        await asyncio.sleep(0.3)
+        seen = job.last_seen
+        gone.set()
+        await asyncio.wait_for(task, 1.0)
+        return seen, job.cancel.is_set()
+
+    seen, cancelled = asyncio.run(run())
+    assert time.monotonic() - seen < 0.2  # touched while connected
+    assert not cancelled  # a watched job is not cancelled on disconnect
