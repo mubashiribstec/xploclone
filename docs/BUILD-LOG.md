@@ -2,6 +2,56 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Step 4 — play English while it generates (audit P2-11) (2026-12-14, Claude Code)
+
+Head before: `c896956` (main, after PR #7). Host: build sandbox (Docker,
+4 cores; Nano with 2 torch threads, AVX2 on).
+
+**Problem (P2-11):** the web proxy buffered the API's whole answer, so the
+API's per-sentence `pcm16` streaming never reached the browser.
+
+**Change:**
+- `POST /api/tts/stream` passes each sentence through as it arrives
+  (`streamFromApi`).
+- If the API breaks the transfer off (a failure or a cancel mid-stream,
+  audit P1-8), the browser's stream **errors**: it never ends as a shorter
+  "complete" answer.
+- Generate page: **Play while it generates** (English; on by default,
+  remembered per browser).
+  - Each sentence plays through Web Audio as it arrives.
+  - At the end the WAV is built for download, and the Library id is read
+    from the finished job.
+  - A broken stream shows as failed or cancelled, and what was heard is not
+    kept.
+- API: a streamed job now ends like a whole-file job (`_finish_job`): its
+  audio is kept for a reloaded page, and `/v1/jobs/{id}/audio` is always a
+  WAV. The stream also sends `X-XploClone-Engine`.
+- The other Step 4 items were already done: one Urdu worker plus memory caps
+  (PR #6), the cache key with engine and revision (PR #6), and the Library
+  hot path (ND-P2-3, PR #6).
+
+**Measured** (4 sentences, ~9 s of speech, Chromium through the web proxy,
+warm):
+
+| | First audio | All audio |
+|---|---|---|
+| Play while it generates | **4.5 s / 5.4 s** | 15.8 s / 15.9 s |
+| Whole file (before) | 12.8 s / 10.9 s | the same moment |
+
+- The first, cold request after a restart took 14.7 s to its first audio.
+- **Cancel mid-stream** in the browser: after 2.1 s of audio the reader
+  failed (not a clean end) and the job shows `cancelled`.
+- Generate page: result and history shown, saved in the Library; a cached
+  repeat links to the same Library item; no console errors on a fresh run.
+
+**Checks:** web `npm test` 11 passed (3 new: chunks pass through unbuffered,
+a broken-off stream is an error, API errors are passed back); pytest, ruff,
+mypy, tsc, next build.
+
+Limit: a reload during a streamed generation stops it (the stream is its
+only listener); a whole-file generation survives a reload. Urdu is always
+whole-file (one sentence, nothing to play early).
+
 ## Step 3b — your voice from a call recording (2026-12-14, Claude Code)
 
 Head before this entry: `f6a38dc` (main, after PR #6). Host: build sandbox

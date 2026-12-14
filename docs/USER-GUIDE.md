@@ -56,30 +56,41 @@ service. There is no password reset by email.
 
 ## Generate (home page)
 
-1. Pick a voice: `mubashir-en-us` or `mubashir-en-gb`.
-   `mubashir-ur` is shown as "in research" and is not selectable —
-   the Urdu engine is gated (see `docs/URDU-SPIKE.md`).
-2. Pick a style preset: Natural (recommended), Warm, Firm, or Default.
-   Advanced prosody (exaggeration, CFG, temperature, top-p, repetition
-   penalty) opens in a collapsible panel; a "Custom" badge appears if
-   you move a slider away from the preset, and "Reset to preset"
-   restores it.
-3. Type or paste text (max 5,000 characters — the counter shows it),
-   or load a sample (Greeting, Recruitment call, Long-form test).
-   Copy text and Clear text both work.
-4. Generate. You get an audio player, file size, latency, preset and
-   watermark status, plus Download WAV, "Another take" (a new generation)
-   and a rating.
-5. History (last 50, in your browser only) is listed under the form.
-   Each entry has Load (puts its full text, voice and preset back into
-   the form) and Delete. Clear history asks you to click again to
-   confirm. History is empty until your first generation.
+1. **Pick a voice.** Your English (US / British) voices and Urdu (when its
+   engine is installed). A voice that cannot be used says why: "No
+   recording yet", "Needs consent" or "Not ready".
+2. **Pick the engine** (2026-12-07): the default (Chatterbox for English,
+   OmniVoice for Urdu) or another installed engine, such as Qwen3-TTS.
+   - One generation uses one engine. If it fails you see why, and **Try
+     with …** runs the same text on another engine, only when you press it.
+   - **Compare two engines** makes the same text on two engines, one after
+     the other, and shows both players side by side.
+3. **Pick a style preset:** Natural (recommended), Warm, Firm or Default.
+   - Advanced prosody opens in a panel.
+   - Presets are Chatterbox settings, so they are not sent to other engines
+     (the page says so).
+4. **Type or paste text** (max 5,000 characters), or load a sample. The
+   **Test English** / **Test Urdu** buttons make one short sentence to
+   check that an engine works.
+5. **Generate.**
+   - You see the stages and a **real progress bar**: finished sentences plus
+     the engine's own decoding progress (marked "estimate" for Qwen), with
+     the time left once this server's speed is known.
+   - **Cancel** stops the generation inside the model within seconds; the
+     next generation can start at once.
+   - A reload while it runs picks the job up again.
+   - If a sentence takes far longer than expected, the page warns you.
+6. **Play while it generates** (English, on by default): each sentence
+   plays as soon as it is ready, so the first audio comes in about 5 s
+   instead of waiting for the whole text. A reload stops a generation
+   started this way; untick it for long texts you may leave.
+7. **The result:** player, Download WAV, watermark label, **Another take**,
+   and 👍 / 👎. Every result is saved in the Library.
+8. **History** (last 50, this browser only) is under the form: Load,
+   Delete, Clear. Cancelled and failed generations are listed as such.
 
-If a voice shows "unavailable", no reference clip is installed for
-it yet — place the clip in `api/reference/` and restart the API
-(see `docs/INSTALL.md`). Generation is rate-limited to 60 req/min
-per web session. If the API is down, Generate shows the error with a
-Retry button instead of failing silently.
+Generation is rate-limited to 60 req/min per web session. If the API is
+down, the page shows the error with a Retry button.
 
 ## How to get a human voice (not AI-sounding)
 
@@ -118,29 +129,38 @@ can score high SIM and still sound wrong.
 
 ## Voices page
 
-One card per voice (English US, English British, Urdu) with its status
-(`Ready` / `Unavailable` / `Not installed` for Urdu without its engine) and
-"Use this voice →". There is no way to add a NEW voice — only Mubashir
-Ali's own voice, by design.
+- **One card per voice**, with its status and the reason when it cannot be
+  used.
+- **Add a voice** for yourself (English US / British / Urdu). A new voice
+  is usable after you record its consent statement on the Record page.
+- **Members (friends) and their voices.** The admin sees everyone's voices
+  here and can delete them. Only the owner of a voice can use it to
+  generate — not even the admin can generate in a friend's voice.
 
-**Your recordings (several per voice).** Upload a recording of **your
-own** voice (wav, mp3, m4a, opus — a WhatsApp note works; 5 s to 5 min,
-25 MB), tick "This recording is my own voice", click Upload. Each voice
-keeps up to 10 recordings. Every recording gets a quality score (clean
-speech share, background noise, clipping, long pauses) and the voice
-automatically uses **the clearest 15 seconds across all of them** — the
-English engine only ever reads 15 s, so several short clean recordings beat
-one long one. The green box plays exactly what is in use. "Use this one"
-pins a recording; "Back to automatic" returns to the best one; Delete
-removes it. No restart is needed.
+**Your recordings (several per voice).**
+- Upload a recording of **your own** voice: wav, mp3, m4a or opus (a
+  WhatsApp note works), 5 s to 5 min, 25 MB. Tick "This recording is my own
+  voice" and click Upload. You can also record on the Record page and press
+  "Use my takes as the voice".
+- Each recording gets a quality score.
+- The first recording becomes the voice.
+- **Later, cleaner recordings never replace it by themselves.** You see "A
+  cleaner recording is available — Use it", and only your click switches.
+  Every change is logged.
+- "Use this one" pins a recording; Delete removes it.
 
-Measured (synthetic test voice, 3 takes each): adding a clean recording to
-a noisy one raised similarity from 0.46 to 0.56 on average. Tips: quiet
-room, phone 30 cm away, your normal voice, start speaking right away.
+**From a call recording** (2026-12-14):
+1. Upload a recorded phone call between you and someone who agreed to it
+   being processed, and tick both boxes.
+2. The server finds the parts where you speak (matched against this
+   voice's recording) and offers them as candidates.
+3. The call and the other person's speech are deleted at once. Listen, then
+   **Add as a recording** or **Discard**. See `docs/DIARISATION.md`.
 
 **Urdu** (with the Urdu engine installed): each recording is 5–20 s and
-needs the exact words you say in it (any language). The best whole
-recording is used, because its words must match the audio.
+needs the exact words you say in it (any language).
+
+**Which engine can speak which voice:** the table at the bottom of the page.
 
 The `AUD-20261023` recordings (other people) are always refused.
 
@@ -175,21 +195,38 @@ curl examples. Never paste a key into a chat or a public repo.
 
 ## Health page
 
-Shows API status (`ok` / readiness), device (`cuda` / `cpu`),
-engine (`turbo` / `nano`), the pinned and resolved Chatterbox
-revisions, and per-voice status, as status cards with a last-checked
-time. Refresh re-fetches live from `GET /health` (via the web
-`/api/health` proxy). Use it to confirm which engine
-is actually running — CPU mode must say `engine: nano`,
-`device: cpu`. If it says Turbo on a CPU-only machine, your
-`.env` still says `XPLOCLONE_DEVICE=cuda` — fix it and restart.
+Refreshes every 10 s.
+
+- **Ready per language**, with the reason when it is not: for example "Urdu
+  engine loading", or "the last Urdu generation failed: …".
+- **Urdu engine banner:** started at, loaded in, workers (always 1),
+  decoding steps, RAM and the running job. The admin can **Restart Urdu
+  engine**. This is the safe way: it cancels the Urdu job and the engine
+  reloads; nothing is killed on the server.
+- **Engine cards:** every engine, installed or not, with its licence,
+  watermark and **measured cost** (speed, RAM, load time, and on which host
+  that was measured). For Qwen3-TTS the admin can **Free its memory now**.
+- Synthesis slots (English / Urdu: busy, running, waiting), revisions and
+  per-voice status.
+
+## Logs page (admin)
+
+The last lines of each service (API, Urdu, Qwen, web), newest first.
+- **Filters:** level, job id, search text; `/health` lines hidden unless
+  you ask.
+- Pause, and download a day's file.
+- Kept 7 days.
+- Lines never contain the spoken text, passwords, keys or audio.
 
 ## What the UI cannot do yet
 
-- Urdu is experimental (optional engine, slow on CPU, not yet blind-tested).
+- Urdu is experimental (optional engine, minutes per sentence on a small
+  CPU, not yet blind-tested). Qwen3-TTS needs ~9 GB of free RAM while it
+  works; on a 12 GB server it cannot run while the Urdu engine holds its
+  memory, and it says so.
 - No fine-tuning on your voice yet (needs a GPU and the 20-minute set).
 - No dubbing, no voice changer, no MP3 output (WAV / PCM16 only).
 - No live calls from the UI. The phone-line WebSocket (`/v1/tts/stream`,
   8 kHz μ-law, English) exists in the API for integrations; a real phone
   line and Xplogent are Phase 3 and NOT tested.
-- No user accounts, no billing, no public signup.
+- No billing and no public signup: logins are added by the admin.

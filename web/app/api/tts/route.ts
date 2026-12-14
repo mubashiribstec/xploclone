@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { postToApi } from "@/lib/api-request";
 import { allowSession, identityHeaders, requireWebSession } from "@/lib/web-rate-limit";
 import { webLog } from "@/lib/server-log";
+import { ttsForward } from "@/lib/tts-forward";
 
 // Server-side proxy: the browser never talks to the GPU server and the
 // API key never ships to the browser. Both values come from the server
@@ -26,28 +27,8 @@ export async function POST(req: Request) {
   if (!body || typeof body.voice_id !== "string" || typeof body.text !== "string") {
     return NextResponse.json({ detail: "voice_id and text are required." }, { status: 400 });
   }
-  // Forward prosody fields when present (validated server-side by the
-  // API: unknown preset -> 400, out-of-range knob -> 422). Only known
-  // fields are forwarded — nothing else from the browser reaches the API.
-  const forward: Record<string, unknown> = {
-    voice_id: body.voice_id,
-    text: body.text,
-    format: "wav",
-  };
-  for (const key of ["preset", "style", "exaggeration", "cfg_weight", "temperature", "top_p", "repetition_penalty", "take"]) {
-    if (body[key] !== undefined) forward[key] = body[key];
-  }
-  // Portal job id (2026-12-07): the page polls /api/jobs/<id> for progress
-  // and can cancel. If this browser request goes away (reload), the job
-  // keeps running for the page that comes back; nobody polling stops it.
-  if (typeof body.job_id === "string" && /^[0-9a-fA-F-]{8,64}$/.test(body.job_id)) {
-    forward.job_id = body.job_id;
-  }
-  // Engine for this one job (2026-12-07). The API checks it (unknown, wrong
-  // language or not installed -> 400) and never swaps it for another.
-  if (typeof body.engine === "string" && /^[a-z0-9.-]{1,40}$/.test(body.engine)) {
-    forward.engine = body.engine;
-  }
+  // Only known fields reach the API (lib/tts-forward.ts).
+  const forward = ttsForward(body, "wav");
   let res;
   try {
     res = await postToApi(
