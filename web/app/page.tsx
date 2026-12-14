@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Badge } from "@/components/ui";
+import JobProgress, { type JobStatus } from "@/components/JobProgress";
 
 type Voice = {
   voice_id: string;
@@ -23,7 +24,22 @@ type HistoryEntry = {
   chars: number;
   latency_ms: string;
   at: string;
+  status?: "done" | "cancelled" | "error";
 };
+
+// The running job survives a page reload (2026-12-07): its id and what it
+// was for are kept here, and the page resumes polling it.
+const ACTIVE_KEY = "xploclone-active-job-v1";
+
+function newJobId(): string {
+  // crypto.getRandomValues also works on plain http (randomUUID does not).
+  const b = new Uint8Array(16);
+  crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+const TEST_EN = "Hello, thank you for speaking with me today.";
+const TEST_UR = "السلام علیکم۔";
 
 const HISTORY_KEY = "xploclone-history-v1";
 const MAX_HISTORY = 50;
@@ -113,6 +129,13 @@ function GenerateInner() {
   const [error, setError] = useState("");
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [busy, setBusy] = useState(false);
+  // Job tracking (2026-12-07): progress, Cancel, resume after a reload.
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<JobStatus | null>(null);
+  const [polling, setPolling] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const resumedRef = useRef(false);
+  const expectedTotalRef = useRef<number | null>(null);
   const [toast, setToast] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
@@ -254,20 +277,81 @@ function GenerateInner() {
     if (res.ok) setRating(value);
   }
 
+  function addHistory(entry: HistoryEntry) {
+    setHistory((prev) => {
+      const next = [entry, ...prev].slice(0, MAX_HISTORY);
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
+      } catch {
+        // Storage full / private mode: history is best-effort, generation is not.
+      }
+      return next;
+    });
+  }
+
+  function showResult(blob: Blob, headers: Headers, forText: string, forVoice: string, take: number) {
+    const url = URL.createObjectURL(blob);
+    setAudioUrl((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return url;
+    });
+    const latency = headers.get("X-XploClone-Latency-Ms") ?? "?";
+    const returnedPreset = headers.get("X-XploClone-Preset") ?? preset;
+    const watermark = headers.get("X-Watermark") ?? "perth-unverified";
+    setAudioMeta({
+      size: blob.size,
+      latency,
+      preset: returnedPreset,
+      watermark,
+      take: Number(headers.get("X-Take") ?? take) || take,
+      cache: headers.get("X-Cache") ?? "",
+      libraryId: headers.get("X-Library-Id") ?? "",
+    });
+    setRating(0);
+    setStatus(`Generated in ${latency} ms · ${forText.length} chars · ${forVoice} · ${returnedPreset}`);
+    addHistory({
+      text: forText,
+      voice_id: forVoice,
+      preset: returnedPreset,
+      chars: forText.length,
+      latency_ms: latency,
+      at: new Date().toISOString(),
+      status: "done",
+    });
+  }
+
+  function clearActive() {
+    try {
+      localStorage.removeItem(ACTIVE_KEY);
+    } catch {}
+  }
+
   // take 1 = the normal Generate; "Another take" asks for take N+1, which
   // the API treats as a NEW generation (the engines sample, so takes differ).
-  async function generate(take = 1) {
-    if (text.trim().length === 0 || busy) return;
+  // override: the "Test" buttons pass their own text and voice.
+  async function generate(take = 1, override?: { text: string; voiceId: string }) {
+    const useText = override?.text ?? text;
+    const useVoice = override?.voiceId ?? voiceId;
+    if (useText.trim().length === 0 || busy) return;
     setError("");
     setStatus("");
     setBusy(true);
+    const jid = newJobId();
+    setJobId(jid);
+    setJob(null);
+    setCancelling(false);
+    expectedTotalRef.current = null;
+    setPolling(true);
+    try {
+      localStorage.setItem(ACTIVE_KEY, JSON.stringify({ jobId: jid, text: useText, voiceId: useVoice, take }));
+    } catch {}
     try {
       const res = await fetch("/api/tts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          voice_id: voiceId,
-          text,
+          voice_id: useVoice,
+          text: useText,
           preset,
           exaggeration: knobs.exaggeration,
           cfg_weight: knobs.cfgWeight,
@@ -275,6 +359,7 @@ function GenerateInner() {
           top_p: knobs.topP,
           repetition_penalty: knobs.repetitionPenalty,
           take,
+          job_id: jid,
         }),
       });
       if (!res.ok) {
@@ -282,51 +367,132 @@ function GenerateInner() {
         const detail = body?.detail;
         const message =
           typeof detail === "string" ? detail : detail?.message ?? `Request failed (${res.status})`;
-        setError(message);
+        if (res.status === 409 && detail?.code === "cancelled") {
+          setStatus(message);
+          addHistory({ text: useText, voice_id: useVoice, preset, chars: useText.length, latency_ms: "—", at: new Date().toISOString(), status: "cancelled" });
+        } else {
+          setError(message);
+          addHistory({ text: useText, voice_id: useVoice, preset, chars: useText.length, latency_ms: "—", at: new Date().toISOString(), status: "error" });
+        }
         return;
       }
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      setAudioUrl((old) => {
-        if (old) URL.revokeObjectURL(old);
-        return url;
-      });
-      const latency = res.headers.get("X-XploClone-Latency-Ms") ?? "?";
-      const returnedPreset = res.headers.get("X-XploClone-Preset") ?? preset;
-      const watermark = res.headers.get("X-Watermark") ?? "perth-unverified";
-      setAudioMeta({
-        size: blob.size,
-        latency,
-        preset: returnedPreset,
-        watermark,
-        take: Number(res.headers.get("X-Take") ?? take) || take,
-        cache: res.headers.get("X-Cache") ?? "",
-        libraryId: res.headers.get("X-Library-Id") ?? "",
-      });
-      setRating(0);
-      setStatus(`Generated in ${latency} ms · ${text.length} chars · ${voiceId} · ${returnedPreset}`);
-      const entry: HistoryEntry = {
-        text,
-        voice_id: voiceId,
-        preset: returnedPreset,
-        chars: text.length,
-        latency_ms: latency,
-        at: new Date().toISOString(),
-      };
-      setHistory((prev) => {
-        const next = [entry, ...prev].slice(0, MAX_HISTORY);
-        try {
-          localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
-        } catch {
-          // Storage full / private mode: history is best-effort, generation is not.
-        }
-        return next;
-      });
+      showResult(blob, res.headers, useText, useVoice, take);
     } catch {
       setError("Network error — is the API server running? Check the Health page.");
     } finally {
       setBusy(false);
+      clearActive();
+      // One last poll shows the final state (done / cancelled / error).
+      window.setTimeout(() => setPolling(false), 2500);
     }
+  }
+
+  async function cancelJob() {
+    if (!jobId) return;
+    setCancelling(true);
+    try {
+      await fetch(`/api/jobs/${jobId}/cancel`, { method: "POST" });
+    } catch {
+      setCancelling(false);
+    }
+  }
+
+  // Poll the job every 2 s while it runs (also keeps it alive: a job nobody
+  // polls for a minute is stopped — closed tab).
+  useEffect(() => {
+    if (!jobId || !polling) return;
+    let stopped = false;
+    async function tick() {
+      try {
+        const r = await fetch(`/api/jobs/${jobId}`, { cache: "no-store" });
+        if (stopped) return;
+        if (r.status === 404) {
+          if (resumedRef.current) {
+            setError("That generation is no longer known to the server (it may have restarted).");
+            setBusy(false);
+            setPolling(false);
+            clearActive();
+          }
+          return;
+        }
+        if (!r.ok) return;
+        const d = (await r.json()) as JobStatus;
+        setJob(d);
+        if (expectedTotalRef.current === null && d.eta_s !== null && d.stage === "generating") {
+          expectedTotalRef.current = d.elapsed_s + d.eta_s;
+        }
+        // A resumed page has no HTTP response to wait for: finish here.
+        if (resumedRef.current && (d.stage === "done" || d.stage === "error" || d.stage === "cancelled")) {
+          resumedRef.current = false;
+          setPolling(false);
+          setBusy(false);
+          let saved: { text?: string; voiceId?: string; take?: number } = {};
+          try {
+            saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? "{}");
+          } catch {}
+          clearActive();
+          if (d.stage === "done") {
+            const a = await fetch(`/api/jobs/${d.job_id}/audio`);
+            if (a.ok) showResult(await a.blob(), a.headers, saved.text ?? "", d.voice_id, saved.take ?? 1);
+          } else if (d.stage === "error") {
+            setError(d.message || d.error?.message || "The generation failed.");
+          } else {
+            setStatus(d.message || "Cancelled.");
+          }
+        }
+      } catch {
+        // network blip: try again on the next tick
+      }
+    }
+    void tick();
+    const id = window.setInterval(() => void tick(), 2000);
+    return () => {
+      stopped = true;
+      window.clearInterval(id);
+    };
+  }, [jobId, polling]);
+
+  // A reload while a job runs: pick it up again instead of starting over.
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await fetch("/api/jobs", { cache: "no-store" });
+        if (!r.ok) return;
+        const d = (await r.json()) as { jobs: JobStatus[] };
+        const running = d.jobs?.[0];
+        if (!running) {
+          clearActive();
+          return;
+        }
+        let saved: { jobId?: string; text?: string; voiceId?: string } = {};
+        try {
+          saved = JSON.parse(localStorage.getItem(ACTIVE_KEY) ?? "{}");
+        } catch {}
+        if (saved.jobId === running.job_id && saved.text) setText(saved.text);
+        voiceChosenRef.current = true;
+        setVoiceId(running.voice_id);
+        resumedRef.current = true;
+        setBusy(true);
+        setJob(running);
+        setJobId(running.job_id);
+        setPolling(true);
+        setStatus("Resumed the generation that was running.");
+      } catch {}
+    })();
+  }, []);
+
+  function runTest(lang: "en" | "ur") {
+    const v = voices.find((x) => x.status === "loaded" && (lang === "ur" ? x.language === "ur" : x.language !== "ur"));
+    if (!v) {
+      setError(lang === "ur" ? "No Urdu voice is ready for a test." : "No English voice is ready for a test.");
+      return;
+    }
+    const t = lang === "ur" ? TEST_UR : TEST_EN;
+    voiceChosenRef.current = true;
+    setVoiceId(v.voice_id);
+    setText(t);
+    void generate(1, { text: t, voiceId: v.voice_id });
   }
 
   const selected = voices.find((v) => v.voice_id === voiceId);
@@ -410,6 +576,24 @@ function GenerateInner() {
               <span className="flex-1" />
               <button
                 type="button"
+                onClick={() => runTest("en")}
+                disabled={busy}
+                title="One short English sentence: a quick check that everything works (e.g. after a restart)."
+                className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
+              >
+                Test English (1 sentence)
+              </button>
+              <button
+                type="button"
+                onClick={() => runTest("ur")}
+                disabled={busy}
+                title="Three Urdu words: the shortest possible Urdu check."
+                className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:opacity-40"
+              >
+                Test Urdu (3 words)
+              </button>
+              <button
+                type="button"
                 onClick={() => void copyText()}
                 disabled={text.length === 0}
                 className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:cursor-not-allowed disabled:opacity-40"
@@ -468,11 +652,21 @@ function GenerateInner() {
             )}
             {urduSelected && !voiceUnavailable && (
               <p className="text-sm text-zinc-600">
-                Urdu runs on the CPU: one sentence can take one to several minutes — keep this
-                page open. Style presets apply to English only.
+                Urdu runs on the CPU: one sentence can take several minutes. The progress bar
+                shows real decoding progress; you can Cancel at any time, and a reload picks the
+                job up again. Style presets apply to English only.
               </p>
             )}
           </div>
+
+          {jobId && (busy || job) && (
+            <JobProgress
+              job={job}
+              cancelling={cancelling}
+              onCancel={() => void cancelJob()}
+              expectedTotalS={job?.eta_initial_s ?? expectedTotalRef.current}
+            />
+          )}
 
           {status && <p className="text-sm text-zinc-600">{status}</p>}
 
@@ -571,7 +765,8 @@ function GenerateInner() {
                   <li key={`${h.at}-${i}`} className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-sm">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="font-medium">
-                        {h.voice_id} · {h.preset ?? "default"} · {h.chars} chars · {h.latency_ms} ms
+                        {h.voice_id} · {h.preset ?? "default"} · {h.chars} chars ·{" "}
+                        {h.status === "cancelled" ? "Cancelled" : h.status === "error" ? "Failed" : `${h.latency_ms} ms`}
                       </div>
                       <div className="flex gap-2">
                         <button

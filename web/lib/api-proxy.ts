@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readBodyCapped, requestApi } from "@/lib/api-request";
 import { allowSession, identityHeaders, requireWebSession } from "@/lib/web-rate-limit";
+import { webLog } from "@/lib/server-log";
 
 // Shared server-side proxy for the logged-in API routes (voices, clips,
 // recordings, library, logins). Every call needs a web session, is
@@ -85,6 +86,7 @@ export async function proxyToApi(req: Request, path: string, opts: Options = {})
       signal: AbortSignal.any([AbortSignal.timeout(opts.timeoutMs ?? 60_000), req.signal]),
     });
   } catch {
+    if (!req.signal.aborted) webLog("api unavailable", { path: path.split("?")[0] }, "ERROR");
     return NextResponse.json(
       { detail: { code: "api_unavailable", message: "API unavailable." } },
       { status: 502 },

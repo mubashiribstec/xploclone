@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/record", label: "Record", admin: false },
   { href: "/library", label: "Library", admin: false },
   { href: "/users", label: "Users", admin: true },
+  { href: "/logs", label: "Logs", admin: true },
   { href: "/keys", label: "API keys", admin: true },
   { href: "/health", label: "Health", admin: false },
 ];

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, createSession, type SessionUser, verifyPassword } from "@/lib/web-auth";
 import { loginBlockedFor, recordLoginFailure } from "@/lib/web-rate-limit";
+import { webLog } from "@/lib/server-log";
 
 // POST /api/auth/login { username?, password } (M1; member logins 2026-12-03).
 // No username (or "admin"): the owner password from XPLOCLONE_WEB_PASSWORD_HASH.
@@ -46,9 +47,11 @@ export async function POST(req: Request) {
   }
   if (!user) {
     recordLoginFailure();
+    webLog("login failed", { username: username || "admin" }, "WARNING");
     return NextResponse.json({ detail: "Wrong username or password." }, { status: 401 });
   }
   const token = createSession(Date.now(), user); // fresh random token per login (P1-4)
+  webLog("login", { username: user.username, role: user.role });
   if (!token) {
     return NextResponse.json(
       { detail: "Web session is not configured on this server." },

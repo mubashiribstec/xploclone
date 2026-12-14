@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { postToApi } from "@/lib/api-request";
 import { allowSession, identityHeaders, requireWebSession } from "@/lib/web-rate-limit";
+import { webLog } from "@/lib/server-log";
 
 // Server-side proxy: the browser never talks to the GPU server and the
 // API key never ships to the browser. Both values come from the server
@@ -36,6 +37,12 @@ export async function POST(req: Request) {
   for (const key of ["preset", "style", "exaggeration", "cfg_weight", "temperature", "top_p", "repetition_penalty", "take"]) {
     if (body[key] !== undefined) forward[key] = body[key];
   }
+  // Portal job id (2026-12-07): the page polls /api/jobs/<id> for progress
+  // and can cancel. If this browser request goes away (reload), the job
+  // keeps running for the page that comes back; nobody polling stops it.
+  if (typeof body.job_id === "string" && /^[0-9a-fA-F-]{8,64}$/.test(body.job_id)) {
+    forward.job_id = body.job_id;
+  }
   let res;
   try {
     res = await postToApi(
@@ -50,9 +57,17 @@ export async function POST(req: Request) {
       req.signal,
     );
   } catch {
+    // Also when the browser left (reload / closed tab): a portal job keeps
+    // running in the API for the page that comes back to poll it.
+    webLog(
+      req.signal.aborted ? "tts request left by the browser" : "tts proxy error",
+      { username: session.user.username, job_id: forward.job_id ?? null },
+      req.signal.aborted ? "INFO" : "ERROR",
+    );
     return NextResponse.json({ detail: "API unavailable or timed out." }, { status: 502 });
   }
   if (res.status !== 200) {
+    webLog("tts not ok", { username: session.user.username, job_id: forward.job_id ?? null, status: res.status }, "WARNING");
     let detail: unknown;
     try {
       detail = JSON.parse(res.body.toString("utf8"));
@@ -77,6 +92,7 @@ export async function POST(req: Request) {
       "X-Cache": h("X-Cache"),
       "X-Take": h("X-Take"),
       "X-Library-Id": h("X-Library-Id"),
+      "X-Job-Id": h("X-Job-Id"),
     },
   });
 }
