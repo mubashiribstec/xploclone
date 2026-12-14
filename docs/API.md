@@ -253,6 +253,16 @@ Every generation is a job. Only its owner (or the admin) can see or cancel it.
 | `POST /v1/voices/{id}/takes/use-as-reference` | join the cleanest takes into one recording and make it the active reference |
 | `GET /v1/voices/{id}/takes/export` | every take + `metadata.csv` as a zip (a fine-tuning set) |
 
+### Your voice from a call recording (`docs/DIARISATION.md`)
+
+| Call | What it does |
+|---|---|
+| `POST /v1/voices/{id}/call` | raw body: a recorded call (mono, or stereo with one person per side; ≤ 200 MB, ≤ 60 min). Required headers: `X-Own-Voice-Confirmed: true`, `X-Other-Party-Consent: true`; `X-Upload-Filename` is checked (`AUD-20261023*` refused). The voice needs an existing recording (`409 needs_reference`). Returns `call_s`, `channel`, `speech_s`, `yours_s`, `candidates` (id, duration_s, from_s, to_s, similarity), `notes`. Uses the English synthesis slot (`503 engine_busy` while it is taken). The call and the other person's speech are never stored |
+| `GET /v1/voices/{id}/call-candidates` | candidates not yet added |
+| `GET /v1/voices/{id}/call-candidates/{cid}/audio` | listen first |
+| `POST /v1/voices/{id}/call-candidates/{cid}/accept` `{"transcript"?}` | add it as a normal recording (Urdu: `transcript` required); the voice changes only if you accept it as usual |
+| `DELETE /v1/voices/{id}/call-candidates/{cid}` | discard it |
+
 ## Library
 
 | Call | What it does |
@@ -292,5 +302,5 @@ Unauthenticated → 401 JSON for `/api/*`, 307 to `/login` for pages. Main
 routes: `/api/auth/login|logout`, `/api/me`, `/api/tts` (forwards `job_id`
 and `engine`), `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/cancel`,
 `/api/jobs/{id}/audio`, `/api/engines`, `/api/engines/qwen/unload`,
-`/api/engines/urdu/restart`, `/api/voices…`, `/api/library…`, `/api/users…`,
+`/api/engines/urdu/restart`, `/api/voices…` (incl. `…/call` and `…/call-candidates…`), `/api/library…`, `/api/users…`,
 `/api/logs`, `/api/logs/download`, `/api/health`. See `docs/USER-GUIDE.md`.

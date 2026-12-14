@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui";
 import EngineMatrix from "@/components/EngineMatrix";
+import CallCandidates from "@/components/CallCandidates";
 
 type Voice = {
   voice_id: string;
@@ -594,6 +595,17 @@ export default function VoicesPage() {
                 )}
                 {!urduOff && !needsConsent && (
                   <Recordings voiceId={v.voice_id} refreshKey={refreshKey} onChange={() => void load()} />
+                )}
+                {!urduOff && !needsConsent && (
+                  <CallCandidates
+                    voiceId={v.voice_id}
+                    hasRecording={v.reason !== "no_recording"}
+                    needsTranscript={isUrdu}
+                    onAdded={() => {
+                      setRefreshKey((k) => k + 1);
+                      void load();
+                    }}
+                  />
                 )}
               </article>
             );
