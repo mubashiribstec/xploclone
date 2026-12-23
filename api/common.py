@@ -10,12 +10,16 @@ from fastapi.responses import JSONResponse
 from .access import AccessDenied, Caller, caller, require_use
 from .auth import require_api_key
 from .engine import REGISTRY
+from .lexicon import LexiconError
+from .projects import ProjectError
 from .reference_upload import UploadRejected, check_voice
 from .users import UserError
 from .voices import VoiceError, get_voice
 
 
-def denied(exc: AccessDenied | VoiceError | UserError | UploadRejected) -> JSONResponse:
+def denied(
+    exc: AccessDenied | VoiceError | UserError | UploadRejected | ProjectError | LexiconError,
+) -> JSONResponse:
     status = getattr(exc, "status", 400)
     return JSONResponse(
         status_code=status, content={"detail": {"code": exc.code, "message": exc.message}}

@@ -53,6 +53,9 @@ class Library:
         self.root = Path(root)
         self.max_bytes = max(0, max_mb) * 1024 * 1024
         self.max_items = max_items
+        # Parsed metadata by file, valid while the file is unchanged: every
+        # save and every list used to re-read and parse up to 1,000 files.
+        self._seen: dict[str, tuple[int, dict[str, Any]]] = {}
 
     @property
     def enabled(self) -> bool:
@@ -63,9 +66,14 @@ class Library:
 
     def _read(self, path: Path) -> dict[str, Any] | None:
         try:
-            data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-            return data
+            stamp = path.stat().st_mtime_ns
+            known = self._seen.get(path.name)
+            if known is None or known[0] != stamp:
+                known = (stamp, json.loads(path.read_text(encoding="utf-8")))
+                self._seen[path.name] = known
+            return dict(known[1])  # a copy: callers edit it (rate)
         except (OSError, ValueError):
+            self._seen.pop(path.name, None)
             return None
 
     def _write_meta(self, meta: dict[str, Any]) -> None:
@@ -117,8 +125,11 @@ class Library:
         limit: int = 50,
         offset: int = 0,
         voice_ids: set[str] | None = None,
+        query: str = "",
+        rating: int | None = None,
     ) -> dict[str, Any]:
-        """Newest first. ``voice_ids``: only these voices (the caller's own)."""
+        """Newest first. ``query``: words that must all appear in the text.
+        ``voice_ids``: only these voices (the caller's own)."""
         with _LOCK:
             items = [m for p in reversed(self._meta_paths()) if (m := self._read(p)) is not None]
         if voice_ids is not None:
@@ -128,6 +139,11 @@ class Library:
         used = sum(int(m.get("bytes", 0)) for m in items)
         if voice_id:
             items = [m for m in items if m.get("voice_id") == voice_id]
+        if rating is not None:
+            items = [m for m in items if m.get("rating", 0) == rating]
+        words = query.casefold().split()
+        if words:
+            items = [m for m in items if all(w in str(m.get("text", "")).casefold() for w in words)]
         return {
             "items": items[offset : offset + limit],
             "total": len(items),

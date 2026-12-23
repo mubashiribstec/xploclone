@@ -78,9 +78,13 @@ def read(
         raise ValueError("unknown service")
     floor = LEVELS.get(level.upper(), 0) if level else 0
     needle = query.lower().strip()
-    kept: deque[dict[str, Any]] = deque(maxlen=max(1, min(limit, MAX_LINES)))
+    want = max(1, min(limit, MAX_LINES))
     files = files_for(service)
-    for path in files:
+    kept: list[dict[str, Any]] = []
+    # Newest day first, and stop as soon as there are enough lines: the page
+    # asks every 3 s, and reading all 7 days each time grew with the logs.
+    for path in reversed(files):
+        day: deque[dict[str, Any]] = deque(maxlen=want - len(kept))
         try:
             with open(path, encoding="utf-8", errors="replace") as fh:
                 for line in fh:
@@ -95,14 +99,17 @@ def read(
                         continue
                     if needle and needle not in line.lower():
                         continue
-                    kept.append(record)
+                    day.append(record)
         except OSError:
             continue
+        kept = [*day, *kept]
+        if len(kept) >= want:
+            break
     return {
         "service": service,
         "available": service in service_dirs(),
         "files": [p.name for p in files],
-        "lines": list(kept),
+        "lines": kept,
     }
 
 

@@ -42,7 +42,7 @@ from fastapi.responses import JSONResponse
 from .config import SETTINGS
 from .engine import REGISTRY
 from .logging_config import logger
-from .routes import calls, engines, health, jobs, library, logs, takes, tts, users, voices
+from .routes import calls, engines, health, jobs, library, logs, studio, takes, tts, users, voices
 from .telephony_stream import router as telephony_stream_router
 
 
@@ -73,7 +73,7 @@ app = FastAPI(
 # Same-origin via the Next.js proxy only (m17). Direct browser calls are
 # not supported and no CORS middleware is enabled.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(SETTINGS.allowed_hosts))
-for _routes in (health, tts, jobs, voices, calls, takes, library, engines, users, logs):
+for _routes in (health, tts, jobs, voices, calls, takes, library, studio, engines, users, logs):
     app.include_router(_routes.router)
 app.include_router(telephony_stream_router)  # telephony port Phase 1: WS /v1/tts/stream
 

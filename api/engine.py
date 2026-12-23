@@ -47,7 +47,9 @@ from typing import Any
 
 from . import cancel_hooks
 from .audio import SAMPLE_RATE, float_samples_to_pcm16
+from .chunking import split_pause
 from .config import SETTINGS
+from .encode import change_speed
 from .engines import QWEN_ID
 from .logging_config import logger
 from .prosody import (
@@ -310,6 +312,16 @@ class EngineRegistry:
 
     def reference_path(self, voice_id: str) -> Path:
         return self.ref_dir / f"{voice_id}.wav"
+
+    def reference_fingerprint(self, voice_id: str) -> str:
+        """Changes whenever the voice's active recording changes; part of the
+        audio-cache key (a job that started before the change must not leave
+        the OLD voice in the cache for the new one — audit 2026-12-23)."""
+        try:
+            st = self.reference_path(voice_id).stat()
+        except OSError:
+            return "none"
+        return f"{st.st_mtime_ns:x}-{st.st_size:x}"
 
     def has_reference(self, voice_id: str) -> bool:
         path = self.reference_path(voice_id)
@@ -620,6 +632,16 @@ class EngineRegistry:
         return WATERMARK_BY_ENGINE.get(self.engine_name, "perth-unverified")
 
     def _synthesise_one(
+        self, voice_id: str, chunk: str, prosody: ProsodySettings = DEFAULT_PROSODY
+    ) -> bytes:
+        """One chunk as heard: the engine's speech at the chosen speed, plus
+        the pause the writer put after it (api/chunking.py)."""
+        text, pause_s = split_pause(chunk)
+        pcm = self._speak(voice_id, text, prosody) if text else b""
+        pcm = change_speed(pcm, SAMPLE_RATE, prosody.speed)
+        return pcm + b"\x00\x00" * round(pause_s * SAMPLE_RATE)
+
+    def _speak(
         self, voice_id: str, chunk: str, prosody: ProsodySettings = DEFAULT_PROSODY
     ) -> bytes:
         """Generate one chunk. Caller must have called _ensure_loaded.

@@ -339,5 +339,6 @@ CANCEL_MESSAGES = {
     "client_gone": "The page that started it went away.",
     "nobody_watching": "Nobody was watching this job any more (page closed), so it was stopped.",
     "sentence_timeout": "A sentence took far longer than this computer normally needs — stopped.",
+    "voice_deleted": "The voice was deleted, so its generation was stopped.",
     "job_timeout": "The job hit the overall time limit — stopped.",
 }

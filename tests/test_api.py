@@ -94,7 +94,7 @@ def test_tts_urdu_503_never_falls_back(client) -> None:  # type: ignore[no-untyp
 def test_tts_unsupported_format_400(client) -> None:  # type: ignore[no-untyped-def]
     r = client.post(
         "/v1/tts",
-        json={"voice_id": "mubashir-en-gb", "text": "Hello.", "format": "mp3"},
+        json={"voice_id": "mubashir-en-gb", "text": "Hello.", "format": "flac"},
         headers=AUTH,
     )
     assert r.status_code == 400

@@ -30,6 +30,12 @@ def cancel_job(job: Job, reason: str) -> bool:
     return JOBS.request_cancel(job, reason)
 
 
+def cancel_voice_jobs(voice_id: str) -> int:
+    """Stop everything still generating with a voice that is being deleted."""
+    running = [j for j in JOBS.list_running() if j.voice_id == voice_id]
+    return sum(cancel_job(j, "voice_deleted") for j in running)
+
+
 def _propagate_cancel(job: Job) -> None:
     # Runs for every cancel (endpoint, watchdog, disconnect). The Urdu
     # service stops the generation inside the model (cancel_hooks).
@@ -96,7 +102,10 @@ async def jobs_list(request: Request) -> JSONResponse:
     mine = [j for j in JOBS.list_running() if j.owner == who.username]
     for j in mine:
         JOBS.touch(j)
-    return JSONResponse(content={"jobs": [_job_json(j) for j in mine]})
+    # In a thread: _job_json asks the Urdu / Qwen service over HTTP (up to 2 s),
+    # which froze every other request when it ran on the event loop.
+    jobs = await asyncio.to_thread(lambda: [_job_json(j) for j in mine])
+    return JSONResponse(content={"jobs": jobs})
 
 
 @router.get("/v1/jobs/{job_id}")
@@ -121,7 +130,7 @@ async def job_cancel(job_id: str, request: Request) -> JSONResponse:
     by = caller(request).username
     if cancel_job(job, "user"):
         logger.info("job cancel requested", extra={"fields": {"job_id": job_id, "by": by}})
-    return JSONResponse(content=_job_json(job))
+    return JSONResponse(content=await asyncio.to_thread(_job_json, job))
 
 
 @router.get("/v1/jobs/{job_id}/audio")

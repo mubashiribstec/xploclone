@@ -65,6 +65,7 @@ def _fresh_rate_limits():  # type: ignore[no-untyped-def]
     process-wide (60 req/min per key); with enough tests in one minute, later
     tests got 429 from earlier tests' requests (2026-12-02)."""
 
+    state.AUDIO_CACHE.clear()
     state.rate_limiter._hits.clear()
     state.ip_limiter._hits.clear()
     yield

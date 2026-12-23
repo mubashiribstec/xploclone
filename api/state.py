@@ -12,6 +12,7 @@ from pathlib import Path
 from .cache import AudioCache
 from .config import SETTINGS
 from .library import Library
+from .projects import ProjectStore
 from .rate_limit import RATE_LIMITER, SYNTHESIS_QUEUE, URDU_QUEUE, RateLimiter, SynthesisQueue
 from .voices import is_urdu
 
@@ -36,4 +37,6 @@ AUDIO_CACHE = AudioCache(ttl_s=SETTINGS.cache_ttl_s, max_entries=SETTINGS.cache_
 # Generated-audio library (api/library.py) + which library item each cached
 # result came from, so a cache hit can still be rated in the UI.
 LIBRARY = Library(Path(SETTINGS.library_dir), SETTINGS.library_max_mb, SETTINGS.library_max_items)
+# Long scripts, paragraph by paragraph (Studio page).
+PROJECTS = ProjectStore(Path(SETTINGS.library_dir))
 LIBRARY_IDS: OrderedDict[str, str] = OrderedDict()

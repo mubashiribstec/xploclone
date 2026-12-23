@@ -5,20 +5,22 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from .. import engines as engine_choice
-from .. import state
+from .. import lexicon, state
 from ..access import AccessDenied, caller, require_consent, require_use
 from ..audio import SAMPLE_RATE, pcm16_to_wav
 from ..auth import bearer_token, hash_key, require_api_key
 from ..cache import AudioCache
-from ..chunking import chunk_text
+from ..chunking import spoken_len
 from ..common import denied
 from ..config import SETTINGS
+from ..encode import SPEED_MAX, SPEED_MIN, pcm16_to_mp3
 from ..engine import (
     CHUNK_DONE,
     CURRENT_JOB_ID,
@@ -40,7 +42,7 @@ from ..prosody import (
 )
 from ..rate_limit import SynthesisQueue
 from ..reference_library import ClipStore
-from ..text_pipeline import prepare_text
+from ..text_pipeline import speech_plan
 from ..voices import (
     get_voice,
     is_urdu,
@@ -59,7 +61,7 @@ class TTSRequest(BaseModel):
     # No max_length here: over-long text is a 400 (m1), not Pydantic's 422.
     # The limit is enforced in the endpoint from SETTINGS.max_chars (m6).
     text: str = Field(..., min_length=1)
-    format: str = Field("wav", description="wav | pcm16 (mp3 is not supported in v1)")
+    format: str = Field("wav", description="wav | mp3 (128k) | pcm16 (streamed)")
     # Prosody (human-voice work, 2026-10-30 — see api/prosody.py).
     # preset: default | natural | warm | firm. style is an alias for
     # preset (either may be sent, not two different values). Explicit
@@ -76,6 +78,8 @@ class TTSRequest(BaseModel):
     temperature: float | None = Field(None, ge=0.1, le=1.5)
     top_p: float | None = Field(None, ge=0.05, le=1.0)
     repetition_penalty: float | None = Field(None, ge=1.0, le=2.0)
+    # Speaking speed of the finished audio, any engine (api/encode.py).
+    speed: float | None = Field(None, ge=SPEED_MIN, le=SPEED_MAX)
     # Take number (2026-12-02): the engines sample, so each take differs.
     # Part of the cache key — take 2 is a NEW generation, not take 1 again.
     take: int = Field(1, ge=1, le=10)
@@ -102,8 +106,12 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             },
             headers={"Retry-After": str(ip_retry)},
         )
+    # Before anything that names a voice: an unauthenticated caller must not
+    # learn which voices exist, or fill the metrics with made-up names
+    # (audit 2026-12-23).
+    require_api_key(request)
     if len(payload.text) > SETTINGS.max_chars:
-        METRICS.record(payload.voice_id, "400", 0.0, error_code="text_too_long")
+        METRICS.record("any", "400", 0.0, error_code="text_too_long")
         raise HTTPException(
             status_code=400,
             detail={
@@ -113,7 +121,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         )
     voice = get_voice(payload.voice_id)
     if voice is None:
-        METRICS.record(payload.voice_id, "400", 0.0, error_code="unknown_voice")
+        METRICS.record("unknown", "400", 0.0, error_code="unknown_voice")
         raise HTTPException(
             status_code=400,
             detail={
@@ -122,12 +130,12 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                 "GET /v1/voices lists the voices you can use.",
             },
         )
-    if payload.format not in ("wav", "pcm16"):
+    if payload.format not in ("wav", "mp3", "pcm16"):
         raise HTTPException(
             status_code=400,
             detail={
                 "code": "unsupported_format",
-                "message": "format must be 'wav' or 'pcm16'. MP3 is not supported in v1.",
+                "message": "format must be 'wav', 'mp3' or 'pcm16'.",
             },
         )
     # Prosody resolution: unknown preset / conflicting preset+style /
@@ -142,6 +150,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             temperature=payload.temperature,
             top_p=payload.top_p,
             repetition_penalty=payload.repetition_penalty,
+            speed=payload.speed,
         )
     except ValueError as exc:
         METRICS.record(payload.voice_id, "400", 0.0, error_code="invalid_preset")
@@ -149,7 +158,6 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             status_code=400,
             detail={"code": "invalid_preset", "message": str(exc)},
         ) from exc
-    require_api_key(request)
     try:
         who = caller(request)
         require_use(voice, who)
@@ -192,13 +200,14 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     # rest), then normalisation (numbers/dates/postcodes), then
     # humanize (line breaks -> sentence breaks, long sentences split).
     # humanize only inserts punctuation breaks; the words are unchanged.
-    text = prepare_text(payload.text, voice.language)
-    if not text:
+    # speech_plan also applies the caller's pronunciation list and [pause].
+    entries = await asyncio.to_thread(_pronunciations, who.username, payload.voice_id)
+    chunks = speech_plan(payload.text, voice.language, entries)
+    if not chunks:
         raise HTTPException(
             status_code=400,
-            detail={"code": "empty_text", "message": "Text is empty after normalisation."},
+            detail={"code": "empty_text", "message": "There is nothing to say in this text."},
         )
-    chunks = chunk_text(text)
     # Identical-request cache: the cache stores PCM16; WAV is wrapped
     # from it on a hit. Cache key uses normalised text, so "Hello." and
     # "hello." (same after normalisation) share one entry — AND the
@@ -208,11 +217,14 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
     # Engine + its pinned revision are part of the key (2026-12-07): a new
     # engine or new weights never serve audio made by the old ones.
     engine_fragment = f"|engine={engine_id}@{engine_choice.ENGINES[engine_id].revision[:12]}"
+    # The recording in use, too: a job that began before the voice's recording
+    # changed must not leave the old voice in the cache for the new one.
+    reference_fragment = f"|ref={REGISTRY.reference_fingerprint(payload.voice_id)}"
     cache_key = AudioCache.key(
         payload.voice_id,
-        text,
-        payload.format,
-        prosody.cache_fragment() + take_fragment + engine_fragment,
+        "\n".join(chunks),
+        "pcm16",  # what is stored; WAV / MP3 are made from it
+        prosody.cache_fragment() + take_fragment + engine_fragment + reference_fragment,
     )
     cached_pcm = state.AUDIO_CACHE.get(cache_key)
     METRICS.record_cache(cached_pcm is not None)
@@ -236,8 +248,8 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                 }
             },
         )
-        return _audio_response(
-            payload, cached_pcm, latency_ms, cache="hit", prosody=prosody,
+        return await asyncio.to_thread(
+            _audio_response, payload, cached_pcm, latency_ms, cache="hit", prosody=prosody,
             library_id=state.LIBRARY_IDS.get(cache_key),
         )  # fmt: skip
     queue = state.queue_for(payload.voice_id)
@@ -251,7 +263,7 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             who.username,
             payload.voice_id,
             engine_label,
-            [len(c) for c in chunks],
+            [spoken_len(c) for c in chunks],
             watched=bool(payload.job_id),
         )
     except ValueError:
@@ -306,8 +318,8 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         latency_ms = (time.monotonic() - started) * 1000.0
         METRICS.record(payload.voice_id, "200", latency_ms, chars=len(payload.text))
         _finish_job(job, late_hit, payload, state.LIBRARY_IDS.get(cache_key))
-        return _audio_response(
-            payload, late_hit, latency_ms, cache="hit", prosody=prosody,
+        return await asyncio.to_thread(
+            _audio_response, payload, late_hit, latency_ms, cache="hit", prosody=prosody,
             library_id=state.LIBRARY_IDS.get(cache_key), job_id=job.job_id,
         )  # fmt: skip
     # Per-sentence streaming (pcm16 only): validate the engine BEFORE
@@ -327,8 +339,10 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
                 detail={"code": exc.code, "message": exc.reason},
             ) from exc
         # Streaming: the first sentence alone, so the first audio comes early.
-        stream_chunks = chunk_text(text, first_sentence_alone=True)
-        job.sentence_chars = [len(c) for c in stream_chunks]
+        stream_chunks = speech_plan(
+            payload.text, voice.language, entries, first_sentence_alone=True
+        )
+        job.sentence_chars = [spoken_len(c) for c in stream_chunks]
         return _streaming_pcm16_response(
             payload, stream_chunks, started, cache_key, prosody, queue, job
         )
@@ -340,7 +354,13 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
         await asyncio.shield(task)
     finally:
         watcher.cancel()
-    return _job_response(job, payload, prosody, started)
+    # (MP3 encoding runs here: off the event loop.)
+    return await asyncio.to_thread(_job_response, job, payload, prosody, started)
+
+
+def _pronunciations(owner: str, voice_id: str) -> list[lexicon.Entry]:
+    lists = lexicon.get(Path(REGISTRY.ref_dir), owner)
+    return lists["ur" if is_urdu(voice_id) else "en"]
 
 
 def _resolve_engine(payload: TTSRequest) -> str:
@@ -429,7 +449,7 @@ async def _run_job(
 
     def _chunk_done(index: int, chunk: str, pcm: bytes, seconds: float) -> None:
         audio_s = len(pcm) / 2 / SAMPLE_RATE
-        JOBS.sentence_done(job, seconds, len(chunk), audio_s)
+        JOBS.sentence_done(job, seconds, spoken_len(chunk), audio_s)
         logger.info(
             "sentence done",
             extra={
@@ -614,6 +634,7 @@ def _prosody_headers(prosody: ProsodySettings) -> dict[str, str]:
     """
     return {
         "X-XploClone-Preset": prosody.preset,
+        "X-XploClone-Speed": f"{prosody.speed:.2f}",
         "X-Prosody-Exaggeration-Effective": str(TURBO_EXAGGERATION_EFFECTIVE).lower(),
         "X-Prosody-CFG-Effective": str(TURBO_CFG_EFFECTIVE).lower(),
     }
@@ -627,6 +648,8 @@ def _save_to_library(
     cache_key: str,
 ) -> str | None:
     """Keep a new generation in the library (blocking file IO: run in a thread)."""
+    if get_voice(payload.voice_id) is None:
+        return None  # deleted while this was generating: keep nothing of it
     # selection.json only — not a full listing + migration per generation
     # (audit ND-P2-3).
     active_clip = ClipStore(REGISTRY.ref_dir).active_clip_id(payload.voice_id)
@@ -637,6 +660,7 @@ def _save_to_library(
             "voice_id": payload.voice_id,
             "text": payload.text,
             "preset": prosody.preset,
+            "speed": prosody.speed,
             "take": payload.take,
             "chars": len(payload.text),
             "latency_ms": round(latency_ms, 1),
@@ -666,6 +690,10 @@ def _audio_response(
         body = pcm16
         media_type = "audio/L16; rate=24000"
         extension = "pcm16"
+    elif payload.format == "mp3":
+        body = pcm16_to_mp3(pcm16, SAMPLE_RATE)
+        media_type = "audio/mpeg"
+        extension = "mp3"
     else:
         body = pcm16_to_wav(pcm16, SAMPLE_RATE)
         media_type = "audio/wav"
@@ -767,7 +795,10 @@ def _streaming_pcm16_response(
                     )
                     raise StreamAborted(error_code) from exc
                 JOBS.sentence_done(
-                    job, time.monotonic() - chunk_started, len(chunk), len(pcm) / 2 / SAMPLE_RATE
+                    job,
+                    time.monotonic() - chunk_started,
+                    spoken_len(chunk),
+                    len(pcm) / 2 / SAMPLE_RATE,
                 )
                 logger.info(
                     "sentence done",

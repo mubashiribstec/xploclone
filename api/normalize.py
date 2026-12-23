@@ -243,6 +243,12 @@ _UNIT_RE = re.compile(
     rf"\b({_NUM})\s*(km/h|kmh|mph|kg|km|cm|mm|ml|mg|kb|mb|gb|tb|°c|°f|°)(?![A-Za-z])",
     re.IGNORECASE,
 )
+_FRACTIONS = {
+    "1/2": "a half", "1/3": "a third", "2/3": "two thirds", "1/4": "a quarter",
+    "3/4": "three quarters", "½": "a half", "¼": "a quarter", "¾": "three quarters",
+}  # fmt: skip
+_FRACTION_RE = re.compile(r"(?<![\w/.])(?:(\d+)\s?)?(1/2|1/3|2/3|1/4|3/4|½|¼|¾)(?![\w/])")
+_RATIO_RE = re.compile(r"\b(\d{1,3}):(\d{1,3})\b")
 _YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
 _NUMBER_RE = re.compile(rf"\b{_NUM}\b")
 
@@ -411,6 +417,7 @@ def normalize_text(text: str, american: bool = True) -> str:
     for abbr, full in _ABBREVIATIONS.items():
         out = re.sub(rf"\b{re.escape(abbr)}", full, out, flags=re.IGNORECASE)
     out = re.sub(r"\s&\s", " and ", out)
+    out = re.sub(r"\b24/7\b", "twenty four seven", out)
     # Postcodes are set aside: their digits must stay digits (m3).
     codes: list[str] = []
 
@@ -426,11 +433,16 @@ def normalize_text(text: str, american: bool = True) -> str:
     out = _ISO_DATE_RE.sub(_iso_date_to_words, out)
     out = _DMY_DATE_RE.sub(lambda m: _slash_date_to_words(m, american), out)
     out = _TIME_RE.sub(_time_to_words, out)
+    out = _RATIO_RE.sub(r"\1 to \2", out)  # a score: 3:2
+    out = _RATIO_RE.sub(r"\1 to \2", out)  # a score: 3:2
     out = _HOUR_RE.sub(lambda m: f"{_int_to_words(int(m.group(1)))} {m.group(2).lower()}.m.", out)
     out = re.sub(r"(?<=\.m\.)\s?-\s?(?=\w)", " to ", out)  # 9am-5pm
     out = _PHONE_RE.sub(_phone_to_words, out)
     out = _VERSION_RE.sub(
         lambda m: " point ".join(_int_to_words(int(p)) for p in m.group(0).split(".")), out
+    )
+    out = _FRACTION_RE.sub(
+        lambda m: (f"{m.group(1)} and " if m.group(1) else "") + _FRACTIONS[m.group(2)], out
     )
     out = _PERCENT_RE.sub(lambda m: f"{_number_to_words(m.group(1))} percent", out)
     out = _RANGE_RE.sub(r"\1 to \2", out)

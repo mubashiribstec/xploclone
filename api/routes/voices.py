@@ -38,6 +38,7 @@ from ..voices import (
     get_voice,
     is_urdu,
 )
+from .jobs import cancel_voice_jobs
 
 router = APIRouter()
 
@@ -119,7 +120,11 @@ async def create_voice_endpoint(body: CreateVoiceRequest, request: Request) -> J
 
 
 def remove_voice_files(voice_id: str) -> None:
+    """Everything recorded or generated with a deleted voice. Its running jobs
+    are stopped first, so none of them saves audio afterwards."""
     import shutil
+
+    cancel_voice_jobs(voice_id)
 
     ref = Path(REGISTRY.ref_dir)
     for name in (f"{voice_id}.wav", f"{voice_id}.txt"):
@@ -128,6 +133,7 @@ def remove_voice_files(voice_id: str) -> None:
     if folder.is_dir() and folder.parent == ref:
         shutil.rmtree(folder)
     state.LIBRARY.delete_voice(voice_id)
+    state.PROJECTS.delete_voice(voice_id)
 
 
 @router.delete("/v1/voices/{voice_id}")

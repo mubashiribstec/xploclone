@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from .. import state
+from .. import lexicon, state
 from .. import users as USERS
 from ..access import AccessDenied, caller
 from ..auth import require_api_key
 from ..common import admin_only, denied
+from ..engine import REGISTRY
 from ..logging_config import logger
 from ..voices import (
     all_voices,
@@ -97,6 +99,7 @@ async def users_delete(username: str, request: Request) -> JSONResponse:
         await asyncio.to_thread(USERS.delete_user, username)
     except (AccessDenied, USERS.UserError) as exc:
         return denied(exc)
+    await asyncio.to_thread(lexicon.delete_owner, Path(REGISTRY.ref_dir), username)
     removed = []
     for v in all_voices():
         if v.owner == username and not v.builtin:
