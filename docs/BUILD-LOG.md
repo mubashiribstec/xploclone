@@ -21,8 +21,9 @@ threads. Real path, Chromium against the rebuilt images:
 - 11 pages in light, dark and 390 px: no sideways scrolling, no unlabelled
   fields. Generate on a phone: 2,814 → 1,053 px high.
 - Urdu with speed 0.9 and a 1 s pause: 4.77 s of audio in 418 s, watermarked.
-- Not run: a Qwen generation from the
-  new page, a real phone, Safari and Firefox.
+- Qwen from the new page: 1 s of speech in 219 s, model loading included.
+- Not run: a real phone, Safari and Firefox.
+- `semver` 7.8.5 → 7.8.6 (GHSA-rfgr-cjwv-66j6, published during this work).
 - Checks: pytest 454 passed, 1 skipped; web 20; ruff and mypy clean.
 
 ## Audit of the 7 Dec round + fixes (2026-12-14, Claude Code)
