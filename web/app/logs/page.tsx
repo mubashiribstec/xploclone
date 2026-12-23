@@ -63,11 +63,11 @@ export default function LogsPage() {
   return (
     <Page
       title="Logs"
-      intro="What each part of the server did, newest at the bottom. Texts, audio and passwords are never written here."
+      intro="What the server did, newest at the bottom. Texts, audio and passwords are never logged."
       actions={
         <>
           <Button icon={paused ? "play" : "pause"} onClick={() => setPaused((p) => !p)}>{paused ? "Resume" : "Pause"}</Button>
-          <a href={`/api/logs/download?service=${service}`} className={buttonClass("secondary")}><Icon name="download" size={16} />Today</a>
+          <a href={`/api/logs/download?service=${service}`} className={buttonClass("secondary")}><Icon name="download" size={16} />Download today</a>
         </>
       }
     >

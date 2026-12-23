@@ -60,7 +60,7 @@ export default function ScriptEditor({ text, onText, urdu, voiceId, disabled }: 
         ref={box}
         value={text}
         lang={urdu ? "ur" : "en"}
-        dir="auto"
+        dir={text ? "auto" : urdu ? "rtl" : "ltr"}
         disabled={disabled}
         aria-invalid={over}
         aria-describedby="text-count"

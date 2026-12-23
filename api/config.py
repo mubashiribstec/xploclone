@@ -60,7 +60,7 @@ class Settings:
     # for Nano's vendor-claimed 3x real-time (8 threads).
     torch_threads: int = _int_env("XPLOCLONE_TORCH_THREADS", 0)
     # Per-sentence HTTP streaming for pcm16 (1 = on). WAV stays whole-file
-    # (its header needs the total size up front); see api/main.py.
+    # (its header needs the total size up front); see api/routes/tts.py.
     stream_per_sentence: bool = os.environ.get("XPLOCLONE_STREAM_PER_SENTENCE", "1") == "1"
     # Identical-request audio cache (in-memory, per process). 0 disables.
     cache_ttl_s: int = _int_env("XPLOCLONE_AUDIO_CACHE_TTL_S", 3600)

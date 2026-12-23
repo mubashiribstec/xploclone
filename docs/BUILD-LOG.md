@@ -2,6 +2,29 @@
 
 Date: 2026-10-30. Implementer: Muse (subagent). Plan: PLAN-v2 (authoritative).
 
+## Audit, new web UI, Studio (2026-12-23, Claude Code)
+
+Head before: `00a0035`. Findings and reasons: `docs/AUDIT-2026-12-23.md`
+(12, all fixed). Host: build sandbox, 4 cores, 15 GB, Docker, Nano with 2 torch
+threads. Real path, Chromium against the rebuilt images:
+
+- 1,312 s / 42 MB call: `call_s` 1312.5, 475.5 s of the voice, 6 candidates,
+  14.8 s (before: cut to 850.8 s).
+- Cancel: each job starts once; "Cancelled" after 1.4 s, 16.0 s for the first
+  one after a restart.
+- Studio: 3 paragraphs in 24 s; one edited, only that one made again; WAV
+  247,724 bytes, MP3 83,373 bytes, captions with 3 entries.
+- `[pause 2s]`: longest silence 2.37 s. Speed 0.8 / 1.0 / 1.3: 2.44 / 1.68 /
+  1.36 s for one sentence (each a new reading, so not exact ratios).
+- Watermark detector: 1.0 after 0.8–1.3× speed and after MP3 128k, on Nano and
+  Qwen output; 0.0 on an unmarked control.
+- 11 pages in light, dark and 390 px: no sideways scrolling, no unlabelled
+  fields. Generate on a phone: 2,814 → 1,053 px high.
+- Urdu with speed 0.9 and a 1 s pause: 4.77 s of audio in 418 s, watermarked.
+- Not run: a Qwen generation from the
+  new page, a real phone, Safari and Firefox.
+- Checks: pytest 454 passed, 1 skipped; web 20; ruff and mypy clean.
+
 ## Audit of the 7 Dec round + fixes (2026-12-14, Claude Code)
 
 Head before: `f09e976`. Full table: `docs/AUDIT-2026-12-14.md` — 8 findings,

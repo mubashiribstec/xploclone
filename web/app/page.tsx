@@ -12,7 +12,7 @@ import ScriptEditor, { MAX_CHARS } from "@/components/generate/ScriptEditor";
 import { EngineSettings, type SettingsValue, StyleSettings } from "@/components/generate/Settings";
 import VoiceSelect from "@/components/generate/VoiceSelect";
 import { Alert, Button, Card, LinkButton, Page, useToast } from "@/components/ui";
-import { isUrdu, store, voiceState, voiceTitle, when } from "@/lib/client";
+import { isUrdu, store, voiceSoon, voiceState, voiceTitle, when } from "@/lib/client";
 import { DEFAULTS, isPreset, styleFor } from "@/lib/style";
 import { type GenResult, type Outcome, useGeneration } from "@/lib/use-generation";
 import { useEngines, useVoices } from "@/lib/use-voices";
@@ -26,7 +26,7 @@ const STREAM_KEY = "xploclone-play-while-generating-v1";
 function Generate() {
   const params = useSearchParams();
   const { voices, state: voicesState, reload } = useVoices();
-  const { engines } = useEngines();
+  const { engines, failed: enginesFailed } = useEngines();
   const [voiceId, setVoiceId] = useState("");
   const [text, setText] = useState("");
   const [settings, setSettings] = useState<SettingsValue>({ preset: "natural", tuning: DEFAULTS.natural, speed: 1, engine: "" });
@@ -75,8 +75,8 @@ function Generate() {
     const last = store.get<{ voiceId?: string }>(SETTINGS_KEY, {}).voiceId;
     const pick =
       voices.find((v) => v.voice_id === wanted) ??
-      voices.find((v) => v.voice_id === last && voiceState(v).ready) ??
-      voices.find((v) => voiceState(v).ready) ??
+      voices.find((v) => v.voice_id === last && voiceSoon(v)) ??
+      voices.find(voiceSoon) ??
       voices[0];
     setVoiceId(pick.voice_id);
   }, [voices, voiceId, wanted]);
@@ -95,7 +95,8 @@ function Generate() {
   }, [langEngines]);
 
   const ready = voice !== undefined && voiceState(voice).ready;
-  const canGo = ready && !gen.busy && text.trim().length > 0 && text.length <= MAX_CHARS;
+  // Wait for the engine list: it decides whether a style can be sent.
+  const canGo = (engines.length > 0 || enginesFailed) && ready && !gen.busy && text.trim().length > 0 && text.length <= MAX_CHARS;
 
   function remember(e: HistoryEntry) {
     setHistory((prev) => {

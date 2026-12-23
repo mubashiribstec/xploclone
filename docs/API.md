@@ -1,6 +1,6 @@
 # API Reference — XploClone (v0.1.0)
 
-Updated 2026-12-14. Base URL (local): `http://127.0.0.1:8000`. The browser
+Updated 2026-12-23. Base URL (local): `http://127.0.0.1:8000`. The browser
 never calls this directly — the Next.js web UI proxies through its own
 `/api/*` routes server-side. Direct browser calls are not supported (no CORS
 middleware; `TrustedHostMiddleware` allows only localhost / 127.0.0.1 / api /
@@ -31,6 +31,7 @@ rate; a whole job 30 min CPU / 5 min GPU).
 - Speech: `POST /v1/tts`, jobs (`/v1/jobs…`), engines (`/v1/engines…`)
 - Voices: list / create / delete, recordings (clips + selection), Record-page
   prompts and takes
+- Studio projects, pronunciation, text preview
 - Library, users, logs, web proxy routes
 
 ## GET /health — public
@@ -82,7 +83,8 @@ curl -X POST localhost:8000/v1/tts \
 |---|---|---|
 | `voice_id` | string, required | a voice from `GET /v1/voices` that you own |
 | `text` | string, required | 1–5,000 chars (empty after normalisation → 400) |
-| `format` | `wav` (default) \| `pcm16` | `pcm16` streams sentence by sentence (mp3 → 400) |
+| `format` | `wav` (default) \| `mp3` \| `pcm16` | `mp3` is 128 kbit/s; `pcm16` streams sentence by sentence |
+| `speed` | 0.8–1.3, default 1 | faster or slower without changing the pitch; works with every engine |
 | `engine` | string, optional | engine for this job (`GET /v1/engines`); omitted = the language default (`XPLOCLONE_ENGINE_EN` / `_UR`). Never switched silently — see `docs/ENGINES.md` |
 | `job_id` | string, optional | 8–64 hex/dash, chosen by the client. Makes this a **watched job**: poll `GET /v1/jobs/{id}`, cancel with `POST /v1/jobs/{id}/cancel`; it survives the client's reload (fetch the audio from `/v1/jobs/{id}/audio`) and is stopped when nobody polls it for 60 s and no request waits on it |
 | `take` | int 1–10, default 1 | take N is a new generation (the engines sample), not a cache hit of take 1 |
@@ -100,7 +102,7 @@ that made this audio), `X-XploClone-Chars`, `X-XploClone-Latency-Ms`,
 applied, survival not measured, `none`), `X-Cache` (`hit`/`miss`; the key
 includes voice, text, format, prosody, take, engine and its pinned revision),
 `X-Take`, `X-Job-Id`, `X-Library-Id` (when saved to the library),
-`X-XploClone-Preset`, `X-Prosody-Exaggeration-Effective`,
+`X-XploClone-Preset`, `X-XploClone-Speed`, `X-Prosody-Exaggeration-Effective`,
 `X-Prosody-Cfg-Effective`, `X-Request-Id`.
 
 ### Prosody presets — what they actually do (read this first)
@@ -134,11 +136,18 @@ change ONE knob at a time (e.g. temperature 0.9 → 1.0 if still flat,
 
 File generation (`POST /v1/tts`) only. Whitelisted tags are kept:
 `[laugh]`, `[sigh]`, `[chuckle]`, `[gasp]`, `[cough]`. Every other
-`[tag]` is stripped before synthesis — `[scream]` or an invented
+`[tag]` (except pauses, below) is stripped before synthesis — `[scream]` or an invented
 tag never reaches the model. The live-call path (Phase 3) strips
 ALL tags, whitelisted or not.
 
+### Pauses
+
+`[pause]` is 0.6 s of silence. `[pause 2s]`, `[pause 1.5s]` and
+`[pause 800ms]` set the length (10 s at most). Every engine, both languages.
+
 ### Text pipeline (order matters)
+
+0. The caller's pronunciation list, pauses, then:
 
 1. Tag policy (raw text) → 2. normalisation (numbers, dates,
 postcodes) → 3. `humanize_text`: line breaks become sentence breaks,
@@ -263,13 +272,30 @@ Every generation is a job. Only its owner (or the admin) can see or cancel it.
 | `POST /v1/voices/{id}/call-candidates/{cid}/accept` `{"transcript"?}` | add it as a normal recording (Urdu: `transcript` required); the voice changes only if you accept it as usual |
 | `DELETE /v1/voices/{id}/call-candidates/{cid}` | discard it |
 
+## Studio, pronunciation, text preview (2026-12-23)
+
+A project is a long script kept as paragraphs (blocks). Each block keeps its
+own copy of its audio. Only the owner of a project can open it. Limits are in
+`api/projects.py`.
+
+| Call | What it does |
+|---|---|
+| `GET /v1/projects`, `POST /v1/projects` `{"title", "voice_id", "text"?}` | list / create; empty lines in `text` separate the blocks |
+| `GET` / `DELETE /v1/projects/{pid}` | read / delete (Library items stay) |
+| `PATCH /v1/projects/{pid}` `{"title"?, "voice_id"?, "gap_ms"?, "blocks"?: [{"id"?, "text"}]}` | save; the list gives the order, a block without a known `id` is new. A block whose text or voice changed is `stale` |
+| `POST /v1/projects/{pid}/blocks/{bid}/audio` `{"library_id"}` | use this generation for the block |
+| `GET /v1/projects/{pid}/blocks/{bid}/audio` | listen to one block |
+| `GET /v1/projects/{pid}/export?format=wav\|mp3\|srt` | the whole script, or its captions. `409 parts_missing` names the paragraphs that are missing or stale: never a file with a hole |
+| `GET` / `PUT /v1/pronunciation` `{"en": [{"word", "say"}], "ur": […]}` | the caller's own list, used in all their generations |
+| `POST /v1/text/preview` `{"voice_id", "text"}` | the exact words the engine will get, with the pauses; makes no audio |
+
 ## Library
 
 | Call | What it does |
 |---|---|
-| `GET /v1/library?voice_id=&limit=` | generated audio kept on the server, newest first — your own voices only; `bytes_used` counts only what you can see |
+| `GET /v1/library?voice_id=&q=&rating=&limit=&offset=` | generated audio kept on the server, newest first — your own voices only; `bytes_used` counts only what you can see |
 | `GET /v1/library/summary` | likes / dislikes per voice and preset |
-| `GET /v1/library/{id}/audio` | the WAV |
+| `GET /v1/library/{id}/audio` | the WAV, or `?format=mp3` |
 | `PATCH /v1/library/{id}` `{"rating": -1\|0\|1}` | 👍 / 👎 |
 | `DELETE /v1/library/{id}` | delete it |
 
@@ -304,5 +330,14 @@ and `engine`), `/api/tts/stream` (same fields; passes the API's per-sentence
 `pcm16` through unbuffered — a failure mid-stream breaks the browser's
 stream, it never ends as a shorter "complete" answer), `/api/jobs`, `/api/jobs/{id}`, `/api/jobs/{id}/cancel`,
 `/api/jobs/{id}/audio`, `/api/engines`, `/api/engines/qwen/unload`,
-`/api/engines/urdu/restart`, `/api/voices…` (incl. `…/call` and `…/call-candidates…`), `/api/library…`, `/api/users…`,
+`/api/engines/urdu/restart`, `/api/voices…` (incl. `…/call` and `…/call-candidates…`), `/api/library…`, `/api/projects…`, `/api/pronunciation`, `/api/preview`, `/api/users…`,
 `/api/logs`, `/api/logs/download`, `/api/health`. See `docs/USER-GUIDE.md`.
+
+Uploads: `proxy.ts` buffers request bodies and cuts them at
+`proxyClientMaxBodySize` (48 MB, above the 40 MB take limit). Call recordings
+(up to 200 MB) skip it; that route checks the session itself.
+
+## Where the code is
+
+`api/main.py` only builds the app. Endpoints are in `api/routes/` (one file per
+area), shared objects in `api/state.py`, access helpers in `api/common.py`.

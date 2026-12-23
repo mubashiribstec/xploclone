@@ -7,6 +7,7 @@ cancel flag the way the real cancel hooks do, between "layers".
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 import time
 import types
@@ -18,7 +19,7 @@ from httpx import ASGITransport, AsyncClient
 from api import state
 from api.audio import sine_pcm16
 from api.engine import REGISTRY, SYNTHESIS_CANCEL, EngineRegistry, SynthesisCancelled
-from api.jobs import JOBS, Job, JobStore, SpeedModel
+from api.jobs import JOBS, Job, JobExists, JobStore, SpeedModel
 from api.routes import health as health_route
 from api.routes import jobs as jobs_route
 from api.routes import tts as tts_route
@@ -394,3 +395,47 @@ def test_job_timeout_counts_from_leaving_the_queue_and_scales(monkeypatch) -> No
     store.set_stage(long, "loading")
     long.run_since = time.time() - 5_000
     assert all(jid != long.job_id for jid, _ in store.check_once())
+
+
+# ── one id is one job (2026-12-23) ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("fmt", ["wav", "pcm16"])
+def test_a_cancelled_job_sent_again_stays_cancelled(monkeypatch, fmt) -> None:  # type: ignore[no-untyped-def]
+    """A browser resends a request whose connection broke before the first
+    byte: Cancel during a streamed first sentence started the job over."""
+
+    async def scenario() -> None:
+        done = _slow_engine(monkeypatch)
+        body = {"voice_id": "mubashir-en-us", "text": TEXT, "format": fmt, "job_id": _job_id()}
+
+        async def cancel(ac, seen):  # type: ignore[no-untyped-def]
+            await ac.post(f"/v1/jobs/{body['job_id']}/cancel", headers=ADMIN)
+            return True
+
+        # How the broken stream surfaces depends on the client; the job must end.
+        with contextlib.suppress(Exception):
+            await _start_and_poll(body, ADMIN, cancel)
+        spoken = len(done)
+        import api.main as main
+
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app), base_url="http://testserver"
+        ) as ac:
+            again = await ac.post("/v1/tts", json=body, headers=ADMIN)
+            job = (await ac.get(f"/v1/jobs/{body['job_id']}", headers=ADMIN)).json()
+        assert again.status_code == 409
+        assert again.json()["detail"]["code"] == "cancelled"
+        assert job["stage"] == "cancelled"
+        assert len(done) == spoken, "nothing more was spoken"
+
+    asyncio.run(scenario())
+
+
+def test_a_used_job_id_is_refused_whatever_became_of_it() -> None:
+    store = JobStore()
+    job = store.create("a" * 32, "admin", "v", "eng", [10], watched=True)
+    for stage in ("generating", "done", "error"):
+        store.set_stage(job, stage)
+        with pytest.raises(JobExists):
+            store.create("a" * 32, "admin", "v", "eng", [10], watched=True)

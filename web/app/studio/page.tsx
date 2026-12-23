@@ -9,7 +9,7 @@ import Editor from "@/components/studio/Editor";
 import { Icon } from "@/components/Icon";
 import { Alert, Badge, Button, Dialog, Empty, Field, Page, Skeleton } from "@/components/ui";
 import VoiceSelect from "@/components/generate/VoiceSelect";
-import { duration, isUrdu, postJson, readError, voiceState, voiceTitle, when } from "@/lib/client";
+import { duration, isUrdu, postJson, readError, voiceSoon, voiceTitle, when } from "@/lib/client";
 import { useVoices } from "@/lib/use-voices";
 
 type Row = { id: string; title: string; voice_id: string; updated_at: number; blocks: number; ready: number; duration_s: number };
@@ -37,7 +37,7 @@ function Studio() {
     if (!open) void load();
   }, [open, load]);
   useEffect(() => {
-    if (!voiceId && voices.length) setVoiceId((voices.find((v) => voiceState(v).ready) ?? voices[0]).voice_id);
+    if (!voiceId && voices.length) setVoiceId((voices.find(voiceSoon) ?? voices[0]).voice_id);
   }, [voices, voiceId]);
 
   async function create() {

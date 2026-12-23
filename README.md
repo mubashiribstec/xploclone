@@ -23,8 +23,8 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
   and tests without a GPU. Every output carries a PerTh watermark, labelled
   per engine in `X-Watermark` (see "Watermark" below).
 - Next.js 16.4.6 web UI (`web/`) behind a login (owner + member logins,
-  see below): Generate, Voices, Record, Library, Users (owner), API keys
-  (owner) and Health pages. HTTPS on the LAN (`https://<ip>:3443`, Caddy
+  see below): Generate, Studio, Library, Voices, Record, Pronunciation,
+  Status, and for the owner People, Logs and API. HTTPS on the LAN (`https://<ip>:3443`, Caddy
   with its own local CA) so the Record page can use the microphone. The browser
   never talks to the GPU server; the API key never ships to the browser
   (server-side proxy route, per-session rate limit).
@@ -68,7 +68,6 @@ Urdu is available as an **experimental, optional** engine (OmniVoice, CPU; `bash
 | Live-call **Gate 3** (WebSocket `/v1/tts/stream` itself IS built: 8 kHz μ-law, English only — `docs/TELEPHONY-PORT-PHASE1.md`) | 3 | Not yet: barge-in, Xplogent integration, a real phone line, end-to-end turn p95 < 800 ms, GPU-down fallback tested. |
 | LoRA fine-tune per voice | 4 | Only if zero-shot fails Gate 1; must beat zero-shot by ≥ 0.5 MOS or revert. |
 | Backup/restore (tested), hardening, handover audit | 5 | Audit of the built project; all critical issues fixed or recorded. |
-| MP3 output | — | Not in v1. WAV / PCM16 only. Add behind a flag + test if needed. |
 | GPU inference | 1 | **Not tested in this environment (no GPU here).** Needs owner/GPU verification — see `docs/BUILD-LOG.md`. Latency figures in PLAN-v2 are targets, not measurements. |
 
 ## What is verified, and what is not (audit P2-16, 2026-12-03)
@@ -128,7 +127,7 @@ answer: no official ONNX Q4 Nano release was found).
 | Doc | What it covers |
 |---|---|
 | `docs/INSTALL.md` | One-click, manual, CPU, GPU install; recordings; updates |
-| `docs/USER-GUIDE.md` | Web UI: login, Generate, Voices, API keys, Health |
+| `docs/USER-GUIDE.md` | Web UI: every page, step by step |
 | `docs/API.md` | All endpoints, auth, limits, errors, curl examples |
 | `docs/ARCHITECTURE.md` | Components, request flow, data, deployment |
 | `docs/TROUBLESHOOTING.md` | Docker, GPU, voices, auth, 401/429/503, CI |

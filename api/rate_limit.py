@@ -117,7 +117,7 @@ class SynthesisQueue:
 
 
 #: Shared singletons (telephony port, Phase 1). The HTTP endpoint
-#: (``api/main.py``) and the telephony WebSocket
+#: (``api/routes/tts.py``) and the telephony WebSocket
 #: (``api/telephony_stream.py``) MUST share one synthesis queue — 1
 #: concurrent synthesis on a single GPU — and one per-key rate-limit
 #: bucket. Two queues would let an HTTP request and a WebSocket stream

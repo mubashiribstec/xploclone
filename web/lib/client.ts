@@ -31,6 +31,9 @@ export function voiceState(v: Voice): { ready: boolean; tone: "green" | "amber" 
   return { ready: false, tone: "amber", text: "Engine not ready" };
 }
 
+/** Can speak, or will by itself in a moment (its engine is still loading). */
+export const voiceSoon = (v: Voice) => v.status === "loaded" || Boolean(v.reason?.endsWith("loading"));
+
 /** The message of a failed answer, in words (the API sends {detail:{message}}). */
 export async function readError(res: Response): Promise<string> {
   const d = await res.json().catch(() => null);

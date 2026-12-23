@@ -117,7 +117,7 @@ export default function Player({ src, seconds, label = "audio", autoLoad = false
             if (audio.current) audio.current.currentTime = t;
             setAt(t);
           }}
-          className="absolute inset-0 !h-full w-full !cursor-pointer opacity-0"
+          className="absolute inset-0 !h-full w-full !cursor-pointer !opacity-0"
         />
       </div>
       <span className="w-[5.5rem] shrink-0 text-right text-xs tabular-nums text-zinc-500">

@@ -260,7 +260,7 @@ function RecordInner() {
     <Page
       narrow
       title="Record"
-      intro="Read each line aloud, in your normal voice. Every take is saved at once, so you can stop and come back."
+      intro="Read each line in your normal voice. Every take is saved at once."
       actions={
         voices.length > 0 && (
           <select aria-label="Voice" className="input !w-auto max-w-full" value={voiceId} disabled={recording || saving} onChange={(e) => setVoiceId(e.target.value)}>
@@ -299,7 +299,7 @@ function RecordInner() {
             {prompt.roman && <p className="mt-2 text-sm italic text-zinc-500">{prompt.roman}</p>}
             {prompt.note && <p className="mt-3 text-sm text-zinc-600">{prompt.note}</p>}
             {prompt.consent && (
-              <p className="mt-4 text-sm text-indigo-700">This is your consent. The voice stays locked until you record it, and it is kept as proof that you agreed.</p>
+              <p className="mt-4 text-sm text-indigo-700">This is your consent, kept as proof that you agreed.{consentDone ? "" : " The voice stays locked until you record it."}</p>
             )}
 
             <label className="mt-6 flex items-start gap-2 text-sm text-zinc-700">
@@ -362,7 +362,7 @@ function RecordInner() {
               {summary.with_warnings > 0 && ` ${summary.with_warnings} take${summary.with_warnings === 1 ? " needs" : "s need"} a second try.`}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
-              <Button variant="primary" busy={building} disabled={!consentDone || recording} onClick={() => void useAsVoice()}>Use my takes as the voice</Button>
+              <Button variant="primary" busy={building} disabled={!consentDone || recording || summary.prompts_recorded === 0} onClick={() => void useAsVoice()}>Use my takes as the voice</Button>
               {summary.prompts_recorded > 0 && (
                 <a href={`${takesUrl}/export`} className={buttonClass("secondary")} title="All takes with their texts, for training a model elsewhere"><Icon name="download" size={16} />Download all takes</a>
               )}

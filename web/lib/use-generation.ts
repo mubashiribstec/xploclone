@@ -58,6 +58,15 @@ function toResult(blob: Blob, h: Headers, req: { text: string; voiceId: string; 
 const jobOf = (id: string): Promise<JobStatus | null> =>
   fetch(`/api/jobs/${id}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
 
+/** The connection broke: ask the server what became of the job. */
+async function whyBroken(id: string): Promise<Outcome> {
+  const j = await jobOf(id);
+  if (j?.stage === "cancelled") return { ok: false, cancelled: true, message: j.message || "Cancelled." };
+  if (j?.stage === "error") return { ok: false, cancelled: false, message: j.error?.message ?? "The generation failed." };
+  if (j) return { ok: false, cancelled: false, message: "The connection to the server was lost. If the generation finishes, it will be in your Library." };
+  return { ok: false, cancelled: false, message: "Could not reach the server. Check your connection and the Status page." };
+}
+
 export function useGeneration(onResumed?: (o: Outcome, saved: { text: string; voiceId: string }) => void) {
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<JobStatus | null>(null);
@@ -76,7 +85,11 @@ export function useGeneration(onResumed?: (o: Outcome, saved: { text: string; vo
     const ctx = new AudioContext({ sampleRate: 24000 });
     ctxRef.current = ctx;
     const started = performance.now();
-    const res = await postJson("/api/tts/stream", body);
+    const res = await postJson("/api/tts/stream", body).catch(() => null);
+    if (!res) {
+      void ctx.close();
+      return whyBroken(jid);
+    }
     if (!res.ok || !res.body) {
       void ctx.close();
       const code = await res.clone().json().then((d) => d?.detail?.code, () => "");
@@ -110,9 +123,8 @@ export function useGeneration(onResumed?: (o: Outcome, saved: { text: string; vo
       }
     } catch {
       void ctx.close();
-      const j = await jobOf(jid); // why did it stop?
-      if (j?.stage === "cancelled") return { ok: false, cancelled: true, message: j.message || "Cancelled." };
-      return { ok: false, cancelled: false, message: `${j?.error?.message ?? "The generation failed part-way."} The part you heard was not kept.` };
+      const o = await whyBroken(jid);
+      return !o.ok && !o.cancelled ? { ...o, message: `${o.message} The part you heard was not kept.` } : o;
     }
     const pcm = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
     let o = 0;
@@ -158,7 +170,7 @@ export function useGeneration(onResumed?: (o: Outcome, saved: { text: string; vo
         }
         return { ok: true, result: toResult(await res.blob(), res.headers, req) };
       } catch {
-        return { ok: false, cancelled: false, message: "Could not reach the server. Check your connection and the Status page." };
+        return whyBroken(jid);
       } finally {
         busyRef.current = false;
         setBusy(false);
@@ -208,10 +220,13 @@ export function useGeneration(onResumed?: (o: Outcome, saved: { text: string; vo
       if (a.ok) finish({ ok: true, result: toResult(await a.blob(), a.headers, { text: saved.text, voiceId: d.voice_id }) });
       else finish({ ok: false, cancelled: false, message: "It finished, but the audio is gone. Look in the Library." });
     }
-    void tick();
+    // The first look waits a moment: the request that starts the job left the
+    // browser just now, and asking sooner answers 404.
+    const first = window.setTimeout(() => void tick(), resumed.current ? 0 : 700);
     const id = window.setInterval(() => void tick(), 2000);
     return () => {
       stopped = true;
+      window.clearTimeout(first);
       window.clearInterval(id);
     };
   }, [jobId, polling]);

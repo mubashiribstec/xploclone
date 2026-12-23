@@ -64,4 +64,8 @@ def test_web_image_ships_its_runtime_config() -> None:
     web = (ROOT / "Dockerfile.web").read_text()
     runner = web[web.index("AS runner") :]
     assert "/app/next.config.ts ./next.config.ts" in runner
-    assert 'proxyClientMaxBodySize: "26mb"' in (ROOT / "web/next.config.ts").read_text()
+    # Above the largest upload that passes through proxy.ts (a 40 MB take);
+    # this used to pin 26 MB, the value that cut longer uploads (2026-12-23).
+    config = (ROOT / "web/next.config.ts").read_text()
+    limit = re.search(r'proxyClientMaxBodySize: "(\d+)mb"', config)
+    assert limit and int(limit.group(1)) > 40

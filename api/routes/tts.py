@@ -31,7 +31,7 @@ from ..engine import (
     EngineUnavailable,
     SynthesisCancelled,
 )
-from ..jobs import CANCEL_MESSAGES, JOBS, Job, valid_job_id
+from ..jobs import CANCEL_MESSAGES, JOBS, Job, JobExists, valid_job_id
 from ..logging_config import logger
 from ..metrics import METRICS
 from ..prosody import (
@@ -266,10 +266,14 @@ async def text_to_speech(payload: TTSRequest, request: Request):  # type: ignore
             [spoken_len(c) for c in chunks],
             watched=bool(payload.job_id),
         )
-    except ValueError:
+    except JobExists as exc:
+        old = exc.job
+        if old.owner == who.username and old.stage in ("cancelled", "error"):
+            # The same request sent twice: say how it ended, do not run again.
+            return _job_response(old, None, None, started)
         return JSONResponse(
             status_code=409,
-            content={"detail": {"code": "job_running", "message": "That job id is running."}},
+            content={"detail": {"code": "job_exists", "message": "That job id was already used."}},
         )
     snap = queue.snapshot()
     job.queue_position = int(snap["waiting"]) + (1 if snap["busy"] else 0)  # type: ignore[call-overload]

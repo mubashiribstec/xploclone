@@ -34,7 +34,7 @@ export default function Editor({ id, voices }: { id: string; voices: Voice[] }) 
   const [runningAll, setRunningAll] = useState(false);
   const stopAll = useRef(false);
   const [settings, setSettings] = useState<SettingsValue>({ preset: "natural", tuning: DEFAULTS.natural, speed: 1, engine: "" });
-  const { engines } = useEngines();
+  const { engines, failed: enginesFailed } = useEngines();
   const gen = useGeneration();
   const [confirm, ask] = useConfirm();
   const dirty = useRef(false);
@@ -110,9 +110,10 @@ export default function Editor({ id, voices }: { id: string; voices: Voice[] }) 
   const langEngines = useMemo(() => enginesFor(engines, lang), [engines, lang]);
   const defaultId = langEngines.find((e) => e.default_for.includes(lang))?.engine_id ?? "";
   const ready = voice !== undefined && voiceState(voice).ready;
+  const known = engines.length > 0 || enginesFailed; // decides whether a style can be sent
   const filled = project?.blocks.filter((b) => b.text.trim()) ?? [];
   const missing = filled.filter((b) => !b.audio || b.stale);
-  const seconds = filled.reduce((n, b) => n + (b.audio && !b.stale ? b.audio.duration_s : 0), 0) + (Math.max(0, filled.length - 1) * (project?.gap_ms ?? 0)) / 1000;
+  const seconds = filled.reduce((n, b) => n + (b.audio && !b.stale ? b.audio.duration_s : 0), 0) + (Math.max(0, filled.length - missing.length - 1) * (project?.gap_ms ?? 0)) / 1000;
 
   /** Generate one paragraph and attach the result to it. */
   async function make(index: number, take?: number): Promise<boolean> {
@@ -230,7 +231,7 @@ export default function Editor({ id, voices }: { id: string; voices: Voice[] }) 
                     size="sm"
                     variant={b.audio && !b.stale ? "ghost" : "secondary"}
                     icon={b.audio && !b.stale ? "refresh" : "generate"}
-                    disabled={!ready || gen.busy || !b.text.trim() || (!b.stale && (b.audio?.take ?? 0) >= 10)}
+                    disabled={!ready || !known || gen.busy || !b.text.trim() || (!b.stale && (b.audio?.take ?? 0) >= 10)}
                     onClick={() => void make(i, b.audio && !b.stale ? b.audio.take + 1 : 1)}
                   >
                     {b.audio && !b.stale ? "Another take" : "Generate"}
@@ -259,7 +260,7 @@ export default function Editor({ id, voices }: { id: string; voices: Voice[] }) 
             {runningAll ? (
               <Button className="mt-4 w-full" onClick={() => { stopAll.current = true; void gen.cancel(); }}>Stop</Button>
             ) : (
-              <Button variant={done ? "secondary" : "primary"} icon="generate" className="mt-4 w-full" disabled={!ready || gen.busy || missing.length === 0} onClick={() => void makeAll()}>
+              <Button variant={done ? "secondary" : "primary"} icon="generate" className="mt-4 w-full" disabled={!ready || !known || gen.busy || missing.length === 0} onClick={() => void makeAll()}>
                 {done ? "All generated" : `Generate ${missing.length === filled.length ? "all" : `the ${missing.length} missing`}`}
               </Button>
             )}

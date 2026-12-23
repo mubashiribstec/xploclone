@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, createSession, type SessionUser, verifyPassword } from "@/lib/web-auth";
-import { loginBlockedFor, recordLoginFailure } from "@/lib/web-rate-limit";
+import { loginBlockedFor, recordLoginFailure } from "@/lib/login-limit";
 import { webLog } from "@/lib/server-log";
 
 // POST /api/auth/login { username?, password } (M1; member logins 2026-12-03).

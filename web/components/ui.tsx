@@ -103,8 +103,11 @@ export function Card({ title, aside, children, className = "", label }: { title?
 
 /** A section that opens on demand, with a one-line summary while closed. */
 export function Disclosure({ title, hint, children, open }: { title: ReactNode; hint?: ReactNode; children: ReactNode; open?: boolean }) {
+  // ``open`` is only the first state: a parent that re-renders must not close
+  // a panel someone is reading (e.g. right after an upload).
+  const [first] = useState(open);
   return (
-    <details open={open} className="group">
+    <details open={first} className="group">
       <summary className="flex min-h-10 items-center gap-2 rounded-lg py-1 text-sm font-medium text-zinc-800 hover:text-zinc-950">
         <Icon name="chevron" size={15} className="chev text-zinc-400" />
         <span>{title}</span>
