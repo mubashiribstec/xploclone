@@ -74,7 +74,7 @@ export async function proxyToApi(req: Request, path: string, opts: Options = {})
     }
   }
 
-  const hasBody = method === "POST" || method === "PATCH";
+  const hasBody = method === "POST" || method === "PATCH" || method === "PUT";
   if (hasBody) headers["Content-Type"] = "application/json";
   let res: Response;
   try {
@@ -94,7 +94,7 @@ export async function proxyToApi(req: Request, path: string, opts: Options = {})
   }
   if ((opts.audio || opts.binary) && res.ok) {
     const out: Record<string, string> = {
-      "Content-Type": opts.audio ? "audio/wav" : (res.headers.get("content-type") ?? "application/octet-stream"),
+      "Content-Type": res.headers.get("content-type") ?? "application/octet-stream",
       "Cache-Control": "private, no-store",
     };
     const disposition = res.headers.get("content-disposition");

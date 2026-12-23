@@ -21,8 +21,11 @@ export function proxy(request: NextRequest) {
   return NextResponse.redirect(new URL("/login", request.url));
 }
 
+// Not matched: static files, and /api/voices/<id>/call — a call recording is up
+// to 200 MB and this step would buffer it whole (and cut it at
+// proxyClientMaxBodySize). That route checks the session itself, as they all do.
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!api/voices/[^/]+/call$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };

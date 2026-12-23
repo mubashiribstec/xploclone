@@ -11,7 +11,7 @@ import { webLog } from "@/lib/server-log";
 const API_URL = process.env.XPLOCLONE_API_URL ?? "http://localhost:8000";
 const API_KEY = process.env.XPLOCLONE_API_KEY ?? "";
 
-async function verifyMember(username: string, password: string): Promise<SessionUser | null> {
+async function verifyMember(username: string, password: string): Promise<SessionUser | "down" | null> {
   try {
     const res = await fetch(`${API_URL}/v1/auth/verify`, {
       method: "POST",
@@ -19,45 +19,55 @@ async function verifyMember(username: string, password: string): Promise<Session
       body: JSON.stringify({ username, password }),
       signal: AbortSignal.timeout(15_000),
     });
-    if (!res.ok) return null;
+    if (res.status === 401) return null;
+    if (!res.ok) return "down";
     const d = await res.json();
     return d?.role === "member" && typeof d.username === "string"
       ? { username: d.username, role: "member" }
       : null;
   } catch {
-    return null;
+    return "down";
   }
 }
+
 export async function POST(req: Request) {
-  const wait = loginBlockedFor();
+  const body = await req.json().catch(() => null);
+  const password = typeof body?.password === "string" ? body.password : "";
+  const username = typeof body?.username === "string" ? body.username.trim().toLowerCase().slice(0, 64) : "";
+  const wait = loginBlockedFor(username || "admin");
   if (wait > 0) {
     return NextResponse.json(
       { detail: `Too many wrong passwords. Try again in ${wait} s.` },
       { status: 429, headers: { "Retry-After": String(wait) } },
     );
   }
-  const body = await req.json().catch(() => null);
-  const password = typeof body?.password === "string" ? body.password : "";
-  const username = typeof body?.username === "string" ? body.username.trim().toLowerCase() : "";
   let user: SessionUser | null = null;
   if (!username || username === "admin") {
     user = verifyPassword(password) ? { username: "admin", role: "admin" } : null;
   } else {
-    user = await verifyMember(username, password);
+    const member = await verifyMember(username, password);
+    if (member === "down") {
+      // Not the person's fault: no "wrong password", no strike against them.
+      return NextResponse.json(
+        { detail: "The voice server is not answering, so the password could not be checked. Try again in a minute." },
+        { status: 503 },
+      );
+    }
+    user = member;
   }
   if (!user) {
-    recordLoginFailure();
+    recordLoginFailure(username || "admin");
     webLog("login failed", { username: username || "admin" }, "WARNING");
     return NextResponse.json({ detail: "Wrong username or password." }, { status: 401 });
   }
   const token = createSession(Date.now(), user); // fresh random token per login (P1-4)
-  webLog("login", { username: user.username, role: user.role });
   if (!token) {
     return NextResponse.json(
       { detail: "Web session is not configured on this server." },
       { status: 503 },
     );
   }
+  webLog("login", { username: user.username, role: user.role });
   // Secure cookies are only stored by browsers over https (or on
   // localhost). Opening the UI as http://<vm-ip>:3000 on a LAN would
   // drop a Secure cookie and loop back to /login, so install.sh --lan

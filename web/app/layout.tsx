@@ -1,35 +1,39 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
+import type { ReactNode } from "react";
 import "./globals.css";
-import SiteNav from "@/components/SiteNav";
+import AppShell from "@/components/shell/AppShell";
 import { SESSION_COOKIE, getSession } from "@/lib/web-auth";
 
+// Each page folder sets its own title (layout.tsx next to it); before
+// 2026-12-23 every browser tab said "XploClone — Generate".
 export const metadata: Metadata = {
-  title: "XploClone — Generate",
-  description: "Voice-cloning TTS: each person's own voice, English US/GB and Urdu.",
+  title: { default: "XploClone", template: "%s · XploClone" },
+  description: "Your own voice, in English and Urdu, on your own server.",
+  robots: { index: false, follow: false },
+};
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#171b22" },
+  ],
 };
 
-// Root layout: the nav is shown only when someone is signed in
-// (the proxy gates every page, so an unauthenticated visitor never
-// reaches a page — the nav is hidden on /login by this check).
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const user = getSession(token);
-  const authed = user !== null;
+// The shell is shown only when someone is signed in (proxy.ts gates every
+// page; /login has no navigation).
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const jar = await cookies();
+  const user = getSession(jar.get(SESSION_COOKIE)?.value);
+  const theme = jar.get("xc_theme")?.value;
   return (
-    <html lang="en">
-      <body className="min-h-screen bg-zinc-50 text-zinc-900 antialiased">
-        {user && <SiteNav username={user.username} role={user.role} />}
-        <div className="min-h-[calc(100vh-220px)]">{children}</div>
-        {authed && (
-          <footer className="border-t border-zinc-200 bg-white">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-zinc-500">
-              <span>
-                XploClone v0.1.0 · Chatterbox (English) · OmniVoice (Urdu, optional)
-              </span>
-              <span>Each voice is used only by its own person, after their recorded consent.</span>
-            </div>
-          </footer>
+    <html lang="en" data-theme={theme === "dark" || theme === "light" ? theme : undefined} suppressHydrationWarning>
+      <body className="min-h-screen text-zinc-900 antialiased">
+        {user ? (
+          <AppShell username={user.username} role={user.role}>{children}</AppShell>
+        ) : (
+          children
         )}
       </body>
     </html>
