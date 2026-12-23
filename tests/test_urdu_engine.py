@@ -53,7 +53,7 @@ def urdu(client, tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
         monkeypatch.setattr(
             REGISTRY, name, types.MethodType(getattr(EngineRegistry, name), REGISTRY)
         )
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     return types.SimpleNamespace(fake=fake, ref=ref, client=client)

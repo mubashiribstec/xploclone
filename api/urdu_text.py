@@ -68,6 +68,22 @@ _DECIMAL_RE = re.compile(r"(\d+)[.٫](\d+)")
 _INT_RE = re.compile(r"\d+")
 
 
+# 0300 1234567 / +92-300-1234567: read digit by digit, not as a quantity
+# (it was "three billion twelve lakh ..." — audit 2026-12-23).
+_PHONE_RE = re.compile(r"(?<![\w.])(?:\+\d|0)\d*(?:[ \-]?\d{2,}){1,5}(?![\w.]*\d)")
+_RANGE_RE = re.compile(r"(?<![\w\-/.])(\d+)\s?[-–]\s?(\d+)(?![\w\-/])")
+_NEGATIVE_RE = re.compile(r"(?:(?<=\s)|(?<=^))-(?=\d)")
+_LINE_END = "۔؟!.،؛:"
+
+
+def _phone_words(match: re.Match[str]) -> str:
+    raw = match.group(0)
+    if sum(c.isdigit() for c in raw) < 9:
+        return raw
+    groups = [g for g in re.split(r"[ \-]", raw.lstrip("+")) if g]
+    return "، ".join(" ".join(URDU_0_99[int(d)] for d in g) for g in groups)
+
+
 def _decimal_words(whole: str, frac: str) -> str:
     # 3.75 -> "تین اعشاریہ سات پانچ" (digits after the point one by one)
     return f"{number_to_urdu(int(whole))} اعشاریہ " + " ".join(URDU_0_99[int(d)] for d in frac)
@@ -81,9 +97,16 @@ def _number_words(token: str) -> str:
 
 
 def normalize_urdu(text: str) -> str:
-    """Spell out numbers, currency, percentages and times in Urdu words."""
+    """Spell out numbers, currency, percentages and times in Urdu words.
+    A line break is a sentence break (it used to vanish)."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    text = " ".join(
+        line if i == len(lines) - 1 or line[-1] in _LINE_END else line + "۔"
+        for i, line in enumerate(lines)
+    )
     text = text.translate(_DIGIT_MAP)
     text = _GROUPED_RE.sub("", text)
+    text = _PHONE_RE.sub(_phone_words, text)
     text = _CURRENCY_RE.sub(lambda m: f"{_number_words(m.group(1))} روپے", text)
     text = _PERCENT_RE.sub(lambda m: f"{_number_words(m.group(1))} فیصد", text)
     text = _TIME_RE.sub(
@@ -94,6 +117,8 @@ def normalize_urdu(text: str) -> str:
         ),
         text,
     )
+    text = _RANGE_RE.sub(r"\1 سے \2", text)
+    text = _NEGATIVE_RE.sub("منفی ", text)
     text = _DECIMAL_RE.sub(lambda m: _decimal_words(m.group(1), m.group(2)), text)
     text = _INT_RE.sub(lambda m: number_to_urdu(int(m.group(0))), text)
     return re.sub(r"\s+", " ", text).strip()

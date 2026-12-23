@@ -2,7 +2,11 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Badge } from "@/components/ui";
+import Player from "@/components/Player";
+import { Icon } from "@/components/Icon";
+import { Alert, Badge, Button, Card, Disclosure, Empty, LinkButton, Page, Skeleton, buttonClass } from "@/components/ui";
+import { clock, voiceTitle } from "@/lib/client";
+import { useVoices } from "@/lib/use-voices";
 import { type Level, WavRecorder, micUnavailableReason } from "@/lib/wav-recorder";
 
 // Record page (2026-12-03, owner request: "train the model by talking
@@ -15,7 +19,6 @@ import { type Level, WavRecorder, micUnavailableReason } from "@/lib/wav-recorde
 // warnings. "Use my takes as the voice" turns the cleanest takes into the
 // voice's reference; "Download training set" exports them for fine-tuning.
 
-type Voice = { voice_id: string; person: string; label: string; variant: string; status: string; language: string };
 type Take = {
   prompt_id: string;
   duration_s: number;
@@ -42,11 +45,6 @@ type Summary = {
   consent: boolean;
   with_warnings: number;
 };
-
-function fmtMin(s: number): string {
-  const m = Math.floor(s / 60);
-  return `${m}:${String(Math.round(s % 60)).padStart(2, "0")}`;
-}
 
 function LevelMeter({ level, recording }: { level: Level | null; recording: boolean }) {
   const db = level ? 20 * Math.log10(Math.max(level.rms, 1e-5)) : -100;
@@ -76,7 +74,7 @@ function LevelMeter({ level, recording }: { level: Level | null; recording: bool
 
 function RecordInner() {
   const params = useSearchParams();
-  const [voices, setVoices] = useState<Voice[]>([]);
+  const { voices, state: voicesState } = useVoices();
   const [voiceId, setVoiceId] = useState("");
   const [prompts, setPrompts] = useState<Prompt[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -90,24 +88,19 @@ function RecordInner() {
   const [elapsed, setElapsed] = useState(0);
   const [level, setLevel] = useState<Level | null>(null);
   const [micBlocked, setMicBlocked] = useState<string | null>(null);
-  const [showList, setShowList] = useState(false);
   const [building, setBuilding] = useState(false);
   const rec = useRef<WavRecorder | null>(null);
   const startedAt = useRef(0);
 
   useEffect(() => {
     setMicBlocked(micUnavailableReason());
-    fetch("/api/voices")
-      .then((r) => (r.ok ? r.json() : { voices: [] }))
-      .then((d: { voices?: Voice[] }) => {
-        const list = d.voices ?? [];
-        setVoices(list);
-        const wanted = params.get("voice");
-        setVoiceId(list.find((v) => v.voice_id === wanted)?.voice_id ?? list[0]?.voice_id ?? "");
-      })
-      .catch(() => setErr("Could not load your voices."));
     return () => rec.current?.close();
-  }, [params]);
+  }, []);
+  const wanted = params.get("voice");
+  useEffect(() => {
+    if (!voices.length || voices.some((v) => v.voice_id === voiceId)) return;
+    setVoiceId((voices.find((v) => v.voice_id === wanted) ?? voices[0]).voice_id);
+  }, [voices, voiceId, wanted]);
 
   const load = useCallback(
     async (keepIndex = false) => {
@@ -201,7 +194,7 @@ function RecordInner() {
       const take = d.take as Take;
       setPrompts((ps) => ps.map((p) => (p.id === prompt.id ? { ...p, take } : p)));
       setSummary(d.summary as Summary);
-      if (prompt.consent) setInfo("Consent recorded — this voice can now be used. Carry on with the prompts.");
+      if (prompt.consent) setInfo("Consent recorded. This voice can now be used. Carry on with the next lines.");
       if (take.warnings.length === 0 && autoNext) {
         const next = prompts.findIndex((p, i) => i > idx && !p.take);
         if (next >= 0) window.setTimeout(() => setIdx(next), 700);
@@ -237,7 +230,7 @@ function RecordInner() {
       else
         setInfo(
           `Done: ${d.takes_used.length} takes (${d.seconds} s) joined into one recording and added to this voice. ` +
-            (d.status === "loaded" ? "The voice is ready — try it on the Generate page." : "See the Voices page for its status."),
+            (d.status === "loaded" ? "The voice is ready: try it on the Generate page." : "See the Voices page for its status."),
         );
     } catch {
       setErr("Could not reach the server.");
@@ -262,276 +255,160 @@ function RecordInner() {
   const locked = prompt && !prompt.consent && !consentDone;
   const pct = summary ? Math.min(100, (summary.recorded_seconds / summary.target_seconds) * 100) : 0;
 
+  const takesUrl = `/api/voices/${encodeURIComponent(voiceId)}/takes`;
   return (
-    <main className="mx-auto max-w-5xl px-4 py-8 sm:py-10">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Record your voice</h1>
-          <p className="mt-1 max-w-2xl text-sm text-zinc-600">
-            Read each prompt aloud. Together they contain every sound of the language, so the
-            recordings teach the system how <em>you</em> say all of them. Each take is saved at once.
-          </p>
-        </div>
-        <label className="text-sm">
-          <span className="mb-1 block font-medium">Voice</span>
-          <select
-            value={voiceId}
-            onChange={(e) => setVoiceId(e.target.value)}
-            className="rounded-lg border border-zinc-300 bg-white p-2 text-sm"
-          >
-            {voices.map((v) => (
-              <option key={v.voice_id} value={v.voice_id}>
-                {v.person} — {v.label}
-              </option>
-            ))}
+    <Page
+      narrow
+      title="Record"
+      intro="Read each line in your normal voice. Every take is saved at once."
+      actions={
+        voices.length > 0 && (
+          <select aria-label="Voice" className="input !w-auto max-w-full" value={voiceId} disabled={recording || saving} onChange={(e) => setVoiceId(e.target.value)}>
+            {voices.map((v) => <option key={v.voice_id} value={v.voice_id}>{voiceTitle(v)}</option>)}
           </select>
-        </label>
-      </div>
-
-      {voices.length === 0 && (
-        <p className="mt-6 rounded-xl border border-zinc-200 bg-white p-4 text-sm text-zinc-600">
-          You have no voices yet. Add one on the <a href="/voices" className="underline">Voices page</a> first.
-        </p>
+        )
+      }
+    >
+      {voicesState === "error" && <Alert>The voice server is not answering. See the Status page.</Alert>}
+      {voicesState === "loading" && voices.length === 0 && <Skeleton rows={2} />}
+      {voicesState === "ok" && voices.length === 0 && (
+        <Empty icon="record" title="Add a voice first">
+          <LinkButton href="/voices" variant="primary" className="mt-4">Go to Voices</LinkButton>
+        </Empty>
       )}
+      <div className="space-y-5">
+        {micBlocked && (
+          <Alert tone="amber">
+            <strong>The browser blocks the microphone on this address.</strong> Open the secure one instead,{" "}
+            <code>https://&lt;server-ip&gt;:3443</code>, and accept the certificate warning once. Or record on your phone and upload the file on the Voices page.
+          </Alert>
+        )}
 
-      {micBlocked && (
-        <div role="alert" className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-          <p className="font-semibold">The browser does not allow the microphone on this address.</p>
-          <p className="mt-1">
-            Browsers only give websites the microphone over a secure (https) connection. Open the
-            secure address the installer printed — <code>https://&lt;server-ip&gt;:3443</code> — and
-            accept the certificate warning once (the certificate is made by your own server).
-            Until then you can record on your phone and upload the file on the Voices page.
-          </p>
-        </div>
-      )}
-
-      {summary && (
-        <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <span>
-              <strong>{summary.prompts_recorded}</strong> of {summary.prompts_total} prompts ·{" "}
-              <strong>{fmtMin(summary.recorded_seconds)}</strong> recorded (full set ≈ 20 min)
-              {summary.with_warnings > 0 && (
-                <span className="text-amber-700"> · {summary.with_warnings} with warnings</span>
-              )}
-            </span>
-            <span className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => void useAsVoice()}
-                disabled={building || !consentDone}
-                title="Join your cleanest takes (about 15–20 s) into the recording the voice is copied from."
-                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-40"
-              >
-                {building ? "Building…" : "Use my takes as the voice"}
-              </button>
-              <a
-                href={`/api/voices/${encodeURIComponent(voiceId)}/takes/export`}
-                className="rounded-lg border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-              >
-                Download training set (.zip)
-              </a>
-            </span>
-          </div>
-          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-zinc-100">
-            <div className="h-2 bg-indigo-500" style={{ width: `${pct}%` }} />
-          </div>
-          <p className="mt-2 text-xs text-zinc-500">
-            How the takes are used: the voice engine copies a voice from about 15 seconds of clean
-            speech, so a handful of clean takes already change the voice (button above). The full
-            set is the training data for fine-tuning the model to your voice later — that step
-            needs a GPU and is not run on this server.
-          </p>
-        </section>
-      )}
-
-      {prompt && (
-        <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
-            <span>{prompt.section}</span>
-            <span>
-              Prompt {idx + 1} of {prompts.length}
-              {prompt.take && (
-                <Badge tone={prompt.take.warnings.length ? "amber" : "green"}>
-                  {prompt.take.warnings.length ? " Recorded · check" : " Recorded"}
-                </Badge>
-              )}
-            </span>
-          </div>
-          <p
-            dir={urdu ? "rtl" : "ltr"}
-            lang={urdu ? "ur" : "en"}
-            className={`mt-4 font-medium text-zinc-900 ${urdu ? "text-3xl leading-[2.4]" : "text-2xl leading-relaxed"} ${
-              prompt.kind === "long" ? "text-lg leading-relaxed" : ""
-            }`}
-          >
-            {prompt.text}
-          </p>
-          {prompt.roman && <p className="mt-2 text-sm italic text-zinc-500">{prompt.roman}</p>}
-          {prompt.note && (
-            <p className="mt-3 rounded-lg bg-zinc-50 p-2 text-sm text-zinc-700">
-              <span className="font-medium">How: </span>
-              {prompt.note}
+        {prompt && (
+          <section aria-label="Prompt" className="card p-5 sm:p-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+              <span>{prompt.section}</span>
+              <span className="flex items-center gap-2 tabular-nums">
+                {prompt.take && <Badge tone={prompt.take.warnings.length ? "amber" : "green"}>{prompt.take.warnings.length ? "Check this take" : "Recorded"}</Badge>}
+                {idx + 1} of {prompts.length}
+              </span>
+            </div>
+            <p dir={urdu ? "rtl" : "ltr"} lang={urdu ? "ur" : "en"} className={`mt-5 font-medium text-zinc-900 ${urdu ? "text-2xl leading-[2.4] sm:text-3xl sm:leading-[2.4]" : prompt.kind === "long" ? "text-lg leading-relaxed" : "text-2xl leading-relaxed"}`}>
+              {prompt.text}
             </p>
-          )}
-          {prompt.consent && (
-            <p className="mt-3 rounded-lg bg-indigo-50 p-2 text-sm text-indigo-900">
-              This first recording is your consent. The voice cannot be used until it is saved, and
-              it is kept as the record that you agreed.
-            </p>
-          )}
-
-          <div className="mt-6 grid gap-4 sm:grid-cols-[auto_1fr] sm:items-center">
-            {recording ? (
-              <button
-                type="button"
-                onClick={() => void stopAndSave()}
-                className="rounded-full bg-red-600 px-8 py-4 text-base font-semibold text-white shadow hover:bg-red-700"
-              >
-                ■ Stop · {elapsed.toFixed(1)} s
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void startRec()}
-                disabled={!own || saving || Boolean(micBlocked) || Boolean(locked)}
-                className="rounded-full bg-zinc-900 px-8 py-4 text-base font-semibold text-white shadow hover:bg-zinc-800 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {saving ? "Saving…" : prompt.take ? "● Record again" : "● Record"}
-              </button>
+            {prompt.roman && <p className="mt-2 text-sm italic text-zinc-500">{prompt.roman}</p>}
+            {prompt.note && <p className="mt-3 text-sm text-zinc-600">{prompt.note}</p>}
+            {prompt.consent && (
+              <p className="mt-4 text-sm text-indigo-700">This is your consent, kept as proof that you agreed.{consentDone ? "" : " The voice stays locked until you record it."}</p>
             )}
-            <LevelMeter level={level} recording={recording} />
-          </div>
-          {!micBlocked && level === null && (
-            <button
-              type="button"
-              onClick={() => void openMic()}
-              className="mt-3 text-sm font-medium text-indigo-700 underline"
-            >
-              Test the microphone level first
-            </button>
-          )}
-          <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
-              I am {voice?.person ?? "the owner of this voice"}, recording my own voice
-            </label>
-            <label className="flex items-center gap-2 text-zinc-600">
-              <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} />
-              Go to the next prompt after a clean take
-            </label>
-            <span className="text-xs text-zinc-500">Space = record / stop</span>
-          </div>
-          {locked && (
-            <p className="mt-3 text-sm text-amber-800">Record the consent statement (prompt 1) first.</p>
-          )}
 
-          {prompt.take && (
-            <div className="mt-5 rounded-lg border border-zinc-200 p-3 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span>
-                  Saved take: {prompt.take.duration_s} s · quality {prompt.take.score.quality}/100 · noise gap{" "}
-                  {prompt.take.score.snr_db} dB
-                </span>
-                <audio
-                  controls
-                  preload="none"
-                  src={`/api/voices/${encodeURIComponent(voiceId)}/takes/${encodeURIComponent(prompt.id)}/audio?t=${prompt.take.recorded_at}`}
-                  className="h-8"
-                />
+            <label className="mt-6 flex items-start gap-2 text-sm text-zinc-700">
+              <input type="checkbox" className="mt-0.5" checked={own} onChange={(e) => setOwn(e.target.checked)} />
+              I am {voice?.person || "the owner of this voice"}, recording my own voice
+            </label>
+            <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center">
+              {recording ? (
+                <Button variant="dangerSolid" size="lg" className="sm:w-48" onClick={() => void stopAndSave()}>
+                  <span aria-hidden="true" className="h-3 w-3 rounded-[3px] bg-current" />
+                  Stop <span className="tabular-nums">{elapsed.toFixed(1)} s</span>
+                </Button>
+              ) : (
+                <Button variant="primary" size="lg" icon="record" className="sm:w-48" busy={saving} disabled={!own || Boolean(micBlocked) || Boolean(locked)} onClick={() => void startRec()}>
+                  {saving ? "Saving" : prompt.take ? "Record again" : "Record"}
+                </Button>
+              )}
+              <div className="min-w-0 flex-1">
+                {level === null && !micBlocked ? (
+                  <Button size="sm" variant="ghost" onClick={() => void openMic()}>Test my microphone first</Button>
+                ) : (
+                  <LevelMeter level={level} recording={recording} />
+                )}
               </div>
-              {prompt.take.warnings.length > 0 && (
-                <ul className="mt-2 list-disc pl-5 text-amber-800">
-                  {prompt.take.warnings.map((w) => (
-                    <li key={w}>{w}</li>
-                  ))}
-                </ul>
+            </div>
+            {locked && <p className="mt-3 text-sm text-amber-800">Record the consent statement, line 1, first.</p>}
+            {err && <div className="mt-4"><Alert>{err}</Alert></div>}
+
+            {prompt.take && !recording && (
+              <div className="mt-6 border-t border-zinc-200 pt-4">
+                <Player src={`${takesUrl}/${encodeURIComponent(prompt.id)}/audio?t=${prompt.take.recorded_at}`} seconds={prompt.take.duration_s} label="your take" />
+                {prompt.take.warnings.length > 0 ? (
+                  <ul className="mt-2 list-disc pl-5 text-sm text-amber-800">{prompt.take.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+                ) : (
+                  <p className="mt-2 text-xs text-zinc-500">Clean take, quality {prompt.take.score.quality} of 100.</p>
+                )}
+              </div>
+            )}
+
+            <div className="mt-6 flex items-center justify-between gap-2 border-t border-zinc-200 pt-4">
+              <Button disabled={idx === 0 || recording || saving} onClick={() => setIdx((i) => Math.max(0, i - 1))}>Previous</Button>
+              <label className="hidden items-center gap-2 text-sm text-zinc-600 sm:flex">
+                <input type="checkbox" checked={autoNext} onChange={(e) => setAutoNext(e.target.checked)} />
+                Next line after a clean take
+              </label>
+              <Button disabled={idx >= prompts.length - 1 || recording || saving} onClick={() => setIdx((i) => Math.min(prompts.length - 1, i + 1))}>Next</Button>
+            </div>
+          </section>
+        )}
+        {err && !prompt && <Alert>{err}</Alert>}
+        {info && <Alert tone="green">{info}</Alert>}
+
+        {summary && (
+          <Card title="Your progress" aside={<span className="text-sm tabular-nums text-zinc-500">{summary.prompts_recorded} of {summary.prompts_total} lines, {clock(summary.recorded_seconds)}</span>}>
+            <div className="h-2 overflow-hidden rounded-full bg-zinc-200" role="progressbar" aria-label="Recorded" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+              <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-zinc-600">
+              A handful of clean takes is enough: the best 15 to 20 seconds become your voice.
+              {summary.with_warnings > 0 && ` ${summary.with_warnings} take${summary.with_warnings === 1 ? " needs" : "s need"} a second try.`}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button variant="primary" busy={building} disabled={!consentDone || recording || summary.prompts_recorded === 0} onClick={() => void useAsVoice()}>Use my takes as the voice</Button>
+              {summary.prompts_recorded > 0 && (
+                <a href={`${takesUrl}/export`} className={buttonClass("secondary")} title="All takes with their texts, for training a model elsewhere"><Icon name="download" size={16} />Download all takes</a>
               )}
             </div>
-          )}
+          </Card>
+        )}
 
-          <div className="mt-5 flex justify-between">
-            <button
-              type="button"
-              onClick={() => setIdx((i) => Math.max(0, i - 1))}
-              disabled={idx === 0 || recording}
-              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-50 disabled:opacity-40"
-            >
-              ← Previous
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowList((v) => !v)}
-              className="text-sm font-medium text-zinc-600 underline"
-            >
-              {showList ? "Hide all prompts" : "Show all prompts"}
-            </button>
-            <button
-              type="button"
-              onClick={() => setIdx((i) => Math.min(prompts.length - 1, i + 1))}
-              disabled={idx >= prompts.length - 1 || recording}
-              className="rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium hover:bg-zinc-50 disabled:opacity-40"
-            >
-              Next →
-            </button>
-          </div>
-        </section>
-      )}
-
-      {err && (
-        <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
-          {err}
-        </p>
-      )}
-      {info && (
-        <p role="status" className="mt-4 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">
-          {info}
-        </p>
-      )}
-
-      {showList && (
-        <section className="mt-6 space-y-4">
-          {sections.map((s) => (
-            <div key={s.name} className="rounded-2xl border border-zinc-200 bg-white p-4">
-              <h2 className="text-sm font-semibold">{s.name}</h2>
-              <ol className="mt-2 space-y-1">
-                {s.items.map(({ p, i }) => (
-                  <li key={p.id}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIdx(i);
-                        window.scrollTo({ top: 0, behavior: "smooth" });
-                      }}
-                      className={`flex w-full items-start gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-zinc-50 ${
-                        i === idx ? "bg-indigo-50" : ""
-                      }`}
-                    >
-                      <span
-                        aria-label={p.take ? (p.take.warnings.length ? "recorded, check" : "recorded") : "not recorded"}
-                        className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${
-                          p.take ? (p.take.warnings.length ? "bg-amber-500" : "bg-emerald-500") : "bg-zinc-300"
-                        }`}
-                      />
-                      <span dir="auto" className="line-clamp-1">
-                        {p.text}
-                      </span>
-                    </button>
-                  </li>
+        {sections.length > 0 && (
+          <Card label="All lines">
+            <Disclosure title="All lines">
+              <div className="space-y-5">
+                {sections.map((s) => (
+                  <div key={s.name}>
+                    <h3 className="text-sm font-medium text-zinc-900">{s.name}</h3>
+                    <ol className="mt-1">
+                      {s.items.map(({ p, i }) => (
+                        <li key={p.id}>
+                          <button
+                            type="button"
+                            disabled={recording || saving}
+                            aria-current={i === idx ? "true" : undefined}
+                            onClick={() => { setIdx(i); window.scrollTo({ top: 0, behavior: "smooth" }); }}
+                            className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-zinc-50 ${i === idx ? "bg-indigo-50" : ""}`}
+                          >
+                            <span className={`h-2 w-2 shrink-0 rounded-full ${p.take ? (p.take.warnings.length ? "bg-amber-500" : "bg-emerald-500") : "bg-zinc-300"}`} />
+                            <span className="sr-only">{p.take ? (p.take.warnings.length ? "recorded, check:" : "recorded:") : "not recorded:"}</span>
+                            <span dir="auto" className="line-clamp-1 min-w-0 flex-1">{p.text}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
                 ))}
-              </ol>
-            </div>
-          ))}
-        </section>
-      )}
-    </main>
+              </div>
+            </Disclosure>
+          </Card>
+        )}
+        {prompt && <p className="hidden text-center text-xs text-zinc-500 sm:block">The space bar starts and stops the recording.</p>}
+      </div>
+    </Page>
   );
 }
 
 export default function RecordPage() {
   return (
-    <Suspense fallback={<main className="mx-auto max-w-5xl px-4 py-10"><p className="text-sm text-zinc-500">Loading…</p></main>}>
+    <Suspense fallback={<Page narrow title="Record">{null}</Page>}>
       <RecordInner />
     </Suspense>
   );

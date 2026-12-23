@@ -7,6 +7,7 @@ cancel flag the way the real cancel hooks do, between "layers".
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import threading
 import time
 import types
@@ -15,9 +16,13 @@ import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from api import state
 from api.audio import sine_pcm16
 from api.engine import REGISTRY, SYNTHESIS_CANCEL, EngineRegistry, SynthesisCancelled
-from api.jobs import JOBS, Job, JobStore, SpeedModel
+from api.jobs import JOBS, Job, JobExists, JobStore, SpeedModel
+from api.routes import health as health_route
+from api.routes import jobs as jobs_route
+from api.routes import tts as tts_route
 from tests.conftest import AUTH
 
 ADMIN = {**AUTH, "X-XploClone-Role": "admin"}
@@ -28,9 +33,8 @@ TEXT = " ".join(f"This is sentence number {i} of a rather long passage of text."
 def _slow_engine(monkeypatch, seconds_per_chunk: float = 0.6, layers: int = 12):  # type: ignore[no-untyped-def]
     """Patch the engine: real synthesize/stream loop, fake per-chunk model
     call that checks the cancel flag between 'layers' (like cancel_hooks)."""
-    import api.main as main
 
-    main.AUDIO_CACHE.clear()
+    state.AUDIO_CACHE.clear()
     done: list[str] = []
 
     def one(voice_id, chunk, prosody=None):  # type: ignore[no-untyped-def]
@@ -146,7 +150,6 @@ def test_portal_job_reports_progress_sentence_by_sentence(client, monkeypatch) -
 
 
 def test_cancel_stops_the_job_frees_the_slot_and_the_next_job_runs(client, monkeypatch) -> None:
-    import api.main as main
     from api.metrics import METRICS
 
     done = _slow_engine(monkeypatch, seconds_per_chunk=1.2)
@@ -167,7 +170,7 @@ def test_cancel_stops_the_job_frees_the_slot_and_the_next_job_runs(client, monke
     assert resp.status_code == 409 and resp.json()["detail"]["code"] == "cancelled"
     assert final["stage"] == "cancelled" and final["percent"] < 100
     assert len(done) < 4
-    assert main.synthesis_queue.snapshot()["busy"] is False  # slot freed
+    assert state.synthesis_queue.snapshot()["busy"] is False  # slot freed
     assert METRICS.errors_total["mubashir-en-us:cancelled"] == before + 1
     # The next generation works at once.
     _slow_engine(monkeypatch, seconds_per_chunk=0.05)
@@ -181,10 +184,10 @@ def test_cancel_while_queued(client, monkeypatch) -> None:
 
     _slow_engine(monkeypatch)
     # A fresh queue: the shared one is bound to an earlier test's event loop.
-    monkeypatch.setattr(main, "synthesis_queue", SynthesisQueue(max_waiters=5, timeout_s=30))
+    monkeypatch.setattr(state, "synthesis_queue", SynthesisQueue(max_waiters=5, timeout_s=30))
 
     async def scenario() -> tuple[int, str]:
-        await main.synthesis_queue.acquire("someone else")
+        await state.synthesis_queue.acquire("someone else")
         try:
             transport = ASGITransport(app=main.app)
             async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
@@ -200,11 +203,11 @@ def test_cancel_while_queued(client, monkeypatch) -> None:
                     "stage"
                 ]
         finally:
-            main.synthesis_queue.release()
+            state.synthesis_queue.release()
 
     status, stage = asyncio.run(scenario())
     assert status == 409 and stage == "cancelled"
-    assert main.synthesis_queue.snapshot()["busy"] is False
+    assert state.synthesis_queue.snapshot()["busy"] is False
 
 
 def test_a_job_is_private_to_its_owner(client, monkeypatch) -> None:
@@ -258,8 +261,6 @@ def test_running_jobs_are_listed_for_resume(client, monkeypatch) -> None:
 
 
 def test_sentence_timeout_is_an_error_and_frees_the_slot(client, monkeypatch) -> None:
-    import api.main as main
-
     _slow_engine(monkeypatch, seconds_per_chunk=8.0, layers=80)
     monkeypatch.setattr(JOBS.speed, "sentence_timeout_s", lambda engine, chars: 0.5)
     t0 = time.monotonic()
@@ -267,7 +268,7 @@ def test_sentence_timeout_is_an_error_and_frees_the_slot(client, monkeypatch) ->
     assert time.monotonic() - t0 < 6.0  # watchdog (2 s period) + one layer
     assert r.status_code == 504
     assert r.json()["detail"]["code"] == "sentence_timeout"
-    assert main.synthesis_queue.snapshot()["busy"] is False
+    assert state.synthesis_queue.snapshot()["busy"] is False
 
 
 def test_bad_job_id_is_refused(client) -> None:
@@ -279,13 +280,11 @@ def test_bad_job_id_is_refused(client) -> None:
 
 
 def test_readiness_is_per_language(client, monkeypatch) -> None:
-    import api.main as main
-
     monkeypatch.setattr(REGISTRY, "_loaded", True)
     monkeypatch.setattr(REGISTRY, "_loading", False)
     monkeypatch.setattr(REGISTRY, "_load_error", None)
-    main.LANG_RESULTS["en"].clear()
-    main.LANG_RESULTS["ur"].clear()
+    health_route.LANG_RESULTS["en"].clear()
+    health_route.LANG_RESULTS["ur"].clear()
     h = client.get("/health").json()
     assert h["status"] == "ok"  # liveness
     assert h["readiness"]["en"]["ready"] is True
@@ -302,15 +301,13 @@ def test_readiness_is_per_language(client, monkeypatch) -> None:
     h = client.get("/health").json()
     assert h["readiness"]["ur"]["ready"] is False
     assert "cannot reach" in h["readiness"]["ur"]["reason"]
-    main._record_language_result("mubashir-en-us", ok=False, code="sentence_timeout")
+    health_route.record_language_result("mubashir-en-us", ok=False, code="sentence_timeout")
     assert client.get("/health").json()["readiness"]["en"]["ready"] is False
-    main._record_language_result("mubashir-en-us", ok=True)
+    health_route.record_language_result("mubashir-en-us", ok=True)
     assert client.get("/health").json()["readiness"]["en"]["ready"] is True
 
 
 def test_cancel_of_an_urdu_job_reaches_the_urdu_service(monkeypatch) -> None:
-    import api.main as main
-
     cancelled: list[str] = []
 
     class FakeUrdu:
@@ -322,7 +319,7 @@ def test_cancel_of_an_urdu_job_reaches_the_urdu_service(monkeypatch) -> None:
 
     monkeypatch.setattr(REGISTRY, "urdu", FakeUrdu())
     job = JOBS.create(None, "admin", "mubashir-ur", "omnivoice", [10], watched=False)
-    assert main._cancel_job(job, "user")
+    assert jobs_route.cancel_job(job, "user")
     for _ in range(50):
         if cancelled:
             break
@@ -340,9 +337,8 @@ def test_open_request_keeps_job_watched(monkeypatch) -> None:  # type: ignore[no
     """Regression (real path 2026-12-14): after the body, receive() blocks
     until disconnect, so the watcher must touch the job on a timer. A client
     that stays connected must never be cancelled as "nobody_watching"."""
-    import api.main as main
 
-    monkeypatch.setattr(main, "WATCH_TOUCH_S", 0.05)
+    monkeypatch.setattr(tts_route, "WATCH_TOUCH_S", 0.05)
     job = JobStore().create(
         job_id=uuid.uuid4().hex,
         owner="admin",
@@ -361,7 +357,7 @@ def test_open_request_keeps_job_watched(monkeypatch) -> None:  # type: ignore[no
 
         request = types.SimpleNamespace(receive=receive)
         job.last_seen = 0.0
-        task = asyncio.create_task(main._watch_request(request, job))  # type: ignore[arg-type]
+        task = asyncio.create_task(tts_route._watch_request(request, job))  # type: ignore[arg-type]
         await asyncio.sleep(0.3)
         seen = job.last_seen
         gone.set()
@@ -399,3 +395,47 @@ def test_job_timeout_counts_from_leaving_the_queue_and_scales(monkeypatch) -> No
     store.set_stage(long, "loading")
     long.run_since = time.time() - 5_000
     assert all(jid != long.job_id for jid, _ in store.check_once())
+
+
+# ── one id is one job (2026-12-23) ──────────────────────────────────────────
+
+
+@pytest.mark.parametrize("fmt", ["wav", "pcm16"])
+def test_a_cancelled_job_sent_again_stays_cancelled(monkeypatch, fmt) -> None:  # type: ignore[no-untyped-def]
+    """A browser resends a request whose connection broke before the first
+    byte: Cancel during a streamed first sentence started the job over."""
+
+    async def scenario() -> None:
+        done = _slow_engine(monkeypatch)
+        body = {"voice_id": "mubashir-en-us", "text": TEXT, "format": fmt, "job_id": _job_id()}
+
+        async def cancel(ac, seen):  # type: ignore[no-untyped-def]
+            await ac.post(f"/v1/jobs/{body['job_id']}/cancel", headers=ADMIN)
+            return True
+
+        # How the broken stream surfaces depends on the client; the job must end.
+        with contextlib.suppress(Exception):
+            await _start_and_poll(body, ADMIN, cancel)
+        spoken = len(done)
+        import api.main as main
+
+        async with AsyncClient(
+            transport=ASGITransport(app=main.app), base_url="http://testserver"
+        ) as ac:
+            again = await ac.post("/v1/tts", json=body, headers=ADMIN)
+            job = (await ac.get(f"/v1/jobs/{body['job_id']}", headers=ADMIN)).json()
+        assert again.status_code == 409
+        assert again.json()["detail"]["code"] == "cancelled"
+        assert job["stage"] == "cancelled"
+        assert len(done) == spoken, "nothing more was spoken"
+
+    asyncio.run(scenario())
+
+
+def test_a_used_job_id_is_refused_whatever_became_of_it() -> None:
+    store = JobStore()
+    job = store.create("a" * 32, "admin", "v", "eng", [10], watched=True)
+    for stage in ("generating", "done", "error"):
+        store.set_stage(job, stage)
+        with pytest.raises(JobExists):
+            store.create("a" * 32, "admin", "v", "eng", [10], watched=True)

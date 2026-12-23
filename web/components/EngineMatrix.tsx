@@ -4,8 +4,8 @@
 // (English US / British, Urdu); columns: every engine this build knows.
 // Read from GET /api/engines — installed here or not, never guessed.
 
-import { useEffect, useState } from "react";
-import { type EngineInfo, engineName, stateText } from "@/components/engines";
+import { engineName, stateText } from "@/components/engines";
+import { useEngines } from "@/lib/use-voices";
 
 const ROWS: { label: string; lang: "en" | "ur" }[] = [
   { label: "English (US)", lang: "en" },
@@ -14,29 +14,12 @@ const ROWS: { label: string; lang: "en" | "ur" }[] = [
 ];
 
 export default function EngineMatrix() {
-  const [engines, setEngines] = useState<EngineInfo[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    void (async () => {
-      try {
-        const r = await fetch("/api/engines", { cache: "no-store" });
-        if (!r.ok) throw new Error(String(r.status));
-        setEngines(((await r.json()).engines ?? []) as EngineInfo[]);
-      } catch {
-        setFailed(true);
-      }
-    })();
-  }, []);
-  if (failed) return <p className="mt-6 text-sm text-zinc-500">Engine list unavailable (API not answering).</p>;
-  if (!engines) return null;
+  const { engines, failed } = useEngines();
+  if (failed) return <p className="text-sm text-zinc-600">The engine list is not available: the voice server is not answering.</p>;
+  if (engines.length === 0) return null;
   return (
-    <section aria-labelledby="matrix-heading" className="mt-8 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-      <h2 id="matrix-heading" className="text-base font-semibold">Which engine can speak which voice</h2>
-      <p className="mt-1 text-xs text-zinc-500">
-        Choose the engine per generation on the Generate page. Every engine clones from the same
-        recordings; Urdu also needs what you say in the recording.
-      </p>
-      <div className="mt-4 overflow-x-auto">
+    <div>
+      <div className="overflow-x-auto">
         <table className="w-full min-w-[32rem] text-left text-sm">
           <thead>
             <tr className="text-xs text-zinc-500">
@@ -77,6 +60,6 @@ export default function EngineMatrix() {
         Licences: {engines.filter((e) => !e.commercial_use).map((e) => engineName(e.engine_id)).join(", ") || "none"}{" "}
         {engines.some((e) => !e.commercial_use) ? "— non-commercial weights (private use only)." : ""}
       </p>
-    </section>
+    </div>
   );
 }

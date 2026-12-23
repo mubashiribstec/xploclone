@@ -173,6 +173,14 @@ class SpeedModel:
         return max(float(SETTINGS.sentence_timeout_s), per_char * max(1, chars))
 
 
+class JobExists(ValueError):
+    """This job id was used before; ``job`` is what became of it."""
+
+    def __init__(self, job: Job) -> None:
+        super().__init__("job_id already used")
+        self.job = job
+
+
 class JobStore:
     def job_timeout_s(self, job: Job) -> float:
         """Whole-job cap, counted from when the job LEFT the queue (waiting has
@@ -216,8 +224,12 @@ class JobStore:
         job.eta_initial_s = self.speed.eta_s(job)
         with self._lock:
             old = self._jobs.get(jid)
-            if old is not None and old.stage not in FINAL:
-                raise ValueError("job_id already running")
+            if old is not None:
+                # One id is one job, also after it ended. A browser quietly
+                # sends a request again when the connection breaks before the
+                # first byte; that used to START A CANCELLED JOB OVER (found
+                # 2026-12-23: Cancel during a streamed first sentence).
+                raise JobExists(old)
             self._jobs[jid] = job
             self._jobs.move_to_end(jid)
             self._prune_locked()
@@ -339,5 +351,6 @@ CANCEL_MESSAGES = {
     "client_gone": "The page that started it went away.",
     "nobody_watching": "Nobody was watching this job any more (page closed), so it was stopped.",
     "sentence_timeout": "A sentence took far longer than this computer normally needs — stopped.",
+    "voice_deleted": "The voice was deleted, so its generation was stopped.",
     "job_timeout": "The job hit the overall time limit — stopped.",
 }

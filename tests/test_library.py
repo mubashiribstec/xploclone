@@ -6,18 +6,17 @@ from pathlib import Path
 
 import pytest
 
+from api import state
 from api.library import Library
 from tests.conftest import AUTH
 
 
 @pytest.fixture()
 def lib(tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
-    import api.main as main
-
     library = Library(tmp_path / "library", max_mb=100, max_items=100)
-    monkeypatch.setattr(main, "LIBRARY", library)
-    main.LIBRARY_IDS.clear()
-    main.AUDIO_CACHE.clear()
+    monkeypatch.setattr(state, "LIBRARY", library)
+    state.LIBRARY_IDS.clear()
+    state.AUDIO_CACHE.clear()
     return library
 
 
@@ -78,22 +77,18 @@ def test_oldest_go_first_but_liked_items_are_kept(tmp_path: Path) -> None:
 
 
 def test_a_broken_library_never_fails_the_synthesis(client, tmp_path, monkeypatch) -> None:
-    import api.main as main
-
     blocker = tmp_path / "not-a-dir"
     blocker.write_text("x")
-    monkeypatch.setattr(main, "LIBRARY", Library(blocker / "library", 100, 100))
-    main.AUDIO_CACHE.clear()
+    monkeypatch.setattr(state, "LIBRARY", Library(blocker / "library", 100, 100))
+    state.AUDIO_CACHE.clear()
     r = _tts(client, text="Disk trouble should not matter.")
     assert r.status_code == 200
     assert "X-Library-Id" not in r.headers
 
 
 def test_library_can_be_turned_off(client, tmp_path, monkeypatch) -> None:
-    import api.main as main
-
-    monkeypatch.setattr(main, "LIBRARY", Library(tmp_path, max_mb=0, max_items=100))
-    main.AUDIO_CACHE.clear()
+    monkeypatch.setattr(state, "LIBRARY", Library(tmp_path, max_mb=0, max_items=100))
+    state.AUDIO_CACHE.clear()
     r = _tts(client, text="Not kept.")
     assert r.status_code == 200 and "X-Library-Id" not in r.headers
     assert client.get("/v1/library", headers=AUTH).json()["enabled"] is False

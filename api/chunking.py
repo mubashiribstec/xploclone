@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import re
 
+# "at seven p.m. on Monday" is one sentence: after a.m./p.m. only a capital
+# letter starts a new one (2026-12-23).
 # Split on . ! ? + space regardless of the next sentence's case (m4):
 # "hello world. this is lowercase." is two sentences, not one.
 # Urdu (2026-12-02): also split after the Urdu full stop "۔" (U+06D4) and
@@ -18,12 +20,32 @@ import re
 # Urdu script never matched the Latin-only lookahead, so a whole Urdu
 # paragraph used to be one "sentence", hard-split at 400 characters.
 _SENTENCE_RE = re.compile(
-    r"(?<=[.!?])\s+(?=[A-Za-z\"'“\(])|(?<=[۔؟])\s+|(?<=[!?])\s+(?=[\u0600-\u06FF])"
+    r"(?<=[.!?])(?<![ap]\.m\.)\s+(?=[A-Za-z\"'“\(])|(?<=[ap]\.m\.)\s+(?=[A-Z\"'“])|(?<=[۔؟])\s+|(?<=[!?])\s+(?=[\u0600-\u06FF])"
 )
 # Clauses: also the Urdu comma "،" (U+060C) and semicolon "؛" (U+061B).
 _CLAUSE_RE = re.compile(r"(?<=[,;:،؛])\s+")
 
 DEFAULT_MAX_CHUNK_CHARS = 400
+
+# A pause the writer asked for travels WITH the chunk before it: the text, this
+# mark, then the pause in milliseconds. The engine speaks the text and appends
+# that much silence (api/engine.py), so progress counts only spoken parts.
+PAUSE_MARK = "\x00"
+
+
+def with_pause(chunk: str, seconds: float) -> str:
+    text, already = split_pause(chunk)
+    return f"{text}{PAUSE_MARK}{round((already + seconds) * 1000)}"
+
+
+def split_pause(chunk: str) -> tuple[str, float]:
+    """(spoken text, seconds of silence after it)."""
+    text, mark, ms = chunk.partition(PAUSE_MARK)
+    return text, int(ms) / 1000.0 if mark else 0.0
+
+
+def spoken_len(chunk: str) -> int:
+    return len(split_pause(chunk)[0])
 
 
 def split_sentences(text: str) -> list[str]:

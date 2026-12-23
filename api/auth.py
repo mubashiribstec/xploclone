@@ -26,7 +26,7 @@ def hash_key(plaintext: str) -> str:
 
 def bearer_token(request: Request) -> str | None:
     """Extract the Bearer token (or None). Public: the rate limiter in
-    api/main.py reuses it so limiting is keyed on the token hash (m5)."""
+    api/common.py reuses it so limiting is keyed on the token hash (m5)."""
     auth = request.headers.get("Authorization", "")
     if not auth.lower().startswith("bearer "):
         return None

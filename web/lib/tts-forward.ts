@@ -3,7 +3,7 @@
 
 export function ttsForward(body: Record<string, unknown>, format: "wav" | "pcm16"): Record<string, unknown> {
   const forward: Record<string, unknown> = { voice_id: body.voice_id, text: body.text, format };
-  for (const key of ["preset", "style", "exaggeration", "cfg_weight", "temperature", "top_p", "repetition_penalty", "take"]) {
+  for (const key of ["preset", "style", "exaggeration", "cfg_weight", "temperature", "top_p", "repetition_penalty", "speed", "take"]) {
     if (body[key] !== undefined) forward[key] = body[key];
   }
   // Portal job id (2026-12-07): the page polls /api/jobs/<id> and can cancel.

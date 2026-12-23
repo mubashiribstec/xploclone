@@ -1,111 +1,66 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { Badge, CopyButton } from "@/components/ui";
+import type { ReactNode } from "react";
+import { Badge, Card, CopyButton, Disclosure, Page } from "@/components/ui";
 import { SESSION_COOKIE, getSession } from "@/lib/web-auth";
 
-// API keys page: keys are env-managed in v1 — there is no
-// create/revoke UI. This page shows only whether each credential is
-// configured (never its value) and how to rotate it. Copy buttons
-// copy the endpoint URL and a curl example (no secret in either).
-export default async function KeysPage() {
-  // Owner only: team members never see server configuration.
-  if (getSession((await cookies()).get(SESSION_COOKIE)?.value)?.role !== "admin") redirect("/");
-  const apiKeySet = Boolean(process.env.XPLOCLONE_API_KEY);
-  const webPasswordSet = Boolean(process.env.XPLOCLONE_WEB_PASSWORD_HASH);
-  const sessionSecretSet = Boolean(process.env.XPLOCLONE_WEB_SESSION_SECRET);
+// API (owner only): how your own programs call this server, and how to change
+// its keys. Keys live in .env; no value is ever shown here.
 
-  // configured === null: held by the API container only. The web container
-  // never receives the hash (docker-compose.yml, m13), so it cannot tell —
-  // it used to say "Not configured", which looked like a broken install.
-  const rows: { name: string; configured: boolean | null; note: string }[] = [
-    {
-      name: "Admin API key (XPLOCLONE_API_KEY)",
-      configured: apiKeySet,
-      note: "Plaintext key for the server-side proxy only. Never shown here, never in git.",
-    },
-    {
-      name: "Admin API key hash (XPLOCLONE_API_KEY_HASH)",
-      configured: null,
-      note: "Held by the API server only (the web UI never receives it). If the Admin API key above works, this is set. SHA-256 hex the API compares against. Generate with: python -c \"import hashlib; print(hashlib.sha256(b'YOUR_KEY').hexdigest())\"",
-    },
-    {
-      name: "Web UI password hash (XPLOCLONE_WEB_PASSWORD_HASH)",
-      configured: webPasswordSet,
-      note: "SHA-256 hex of the owner password for this admin UI.",
-    },
-    {
-      name: "Web session secret (XPLOCLONE_WEB_SESSION_SECRET)",
-      configured: sessionSecretSet,
-      note: "Random secret that signs the web session cookie.",
-    },
-  ];
-
-  const curlExample = `curl -X POST http://127.0.0.1:8000/v1/tts \\
+const ADDRESS = "http://127.0.0.1:8000";
+const curl = (path: string, body: string, out: string) => `curl -X POST ${ADDRESS}${path} \\
   -H "Authorization: Bearer $XPLOCLONE_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"voice_id":"mubashir-en-gb","text":"Hello, thank you for calling.","format":"wav"}' \\
-  --output out.wav`;
+  -d '${body}' \\
+  --output ${out}`;
+const EXAMPLES: [string, string][] = [
+  ["Speak a text, get an MP3", curl("/v1/tts", '{"voice_id":"mubashir-en-gb","text":"Hello, thank you for calling.","format":"mp3"}', "hello.mp3")],
+  ["Slower, with a pause", curl("/v1/tts", '{"voice_id":"mubashir-en-gb","text":"Welcome. [pause 1s] Let us begin.","speed":0.9}', "welcome.wav")],
+];
+const Code = ({ children }: { children: ReactNode }) => <code className="break-words rounded bg-zinc-100 px-1.5 py-0.5 text-[0.85em]">{children}</code>;
 
+export default async function ApiPage() {
+  if (getSession((await cookies()).get(SESSION_COOKIE)?.value)?.role !== "admin") redirect("/");
+  const rows: [string, boolean][] = [
+    ["API key", Boolean(process.env.XPLOCLONE_API_KEY)],
+    ["Owner password", Boolean(process.env.XPLOCLONE_WEB_PASSWORD_HASH)],
+    ["Session secret", Boolean(process.env.XPLOCLONE_WEB_SESSION_SECRET)],
+  ];
   return (
-    <main className="mx-auto max-w-6xl px-4 py-8 sm:py-10">
-      <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">API keys</h1>
-      <p className="mt-1 max-w-3xl text-sm text-zinc-600">
-        Keys are managed in the server environment (<code className="rounded bg-zinc-100 px-1">.env</code>), not in this UI.
-        Rotating a key means generating a new value, updating{" "}
-        <code className="rounded bg-zinc-100 px-1">.env</code>, and restarting the API /
-        web services. No key value is ever displayed here.
-      </p>
-
-      <div className="mt-6 grid gap-4 sm:grid-cols-2">
-        {rows.map((r) => (
-          <article key={r.name} className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm">
-            <div className="flex items-start justify-between gap-2">
-              <h2 className="text-sm font-semibold">{r.name}</h2>
-              <Badge tone={r.configured === null ? "grey" : r.configured ? "green" : "red"}>
-                {r.configured === null ? "API server only" : r.configured ? "Configured" : "Not configured"}
-              </Badge>
-            </div>
-            <p className="mt-2 text-sm text-zinc-600">{r.note}</p>
-          </article>
+    <Page narrow title="API" intro="Use your voice from your own programs.">
+      <div className="space-y-5">
+        {EXAMPLES.map(([title, code]) => (
+          <Card key={title} title={title} aside={<CopyButton text={code} />}>
+            <pre className="console overflow-x-auto rounded-xl p-4 text-xs leading-relaxed">{code}</pre>
+          </Card>
         ))}
+        <p className="text-sm leading-relaxed text-zinc-600">
+          The address works on the server itself; it is not open to your network. <Code>$XPLOCLONE_API_KEY</Code> is in the <Code>.env</Code> file there. Limits: 60 requests a minute per key, one generation at a time per language. All endpoints are in <Code>docs/API.md</Code>.
+        </p>
+        <Card title="Keys">
+          <ul className="divide-y divide-zinc-200">
+            {rows.map(([name, set]) => (
+              <li key={name} className="flex items-center justify-between py-2.5 text-sm first:pt-0">
+                {name}
+                <Badge tone={set ? "green" : "red"}>{set ? "Set" : "Missing"}</Badge>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2 border-t border-zinc-200 pt-2">
+            <Disclosure title="Change the API key">
+              <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-600">
+                <li>Make a new key: <Code>python3 -c &quot;import secrets; print(secrets.token_hex(32))&quot;</Code></li>
+                <li>Make its hash: <Code>python3 -c &quot;import hashlib; print(hashlib.sha256(b&apos;YOUR_KEY&apos;).hexdigest())&quot;</Code></li>
+                <li>Put them in <Code>.env</Code> as <Code>XPLOCLONE_API_KEY</Code> and <Code>XPLOCLONE_API_KEY_HASH</Code>.</li>
+                <li>Run your install command again. The old key stops working at once.</li>
+              </ol>
+            </Disclosure>
+            <Disclosure title="Change the owner password">
+              <p className="text-sm text-zinc-600">On the server: <Code>bash install.sh --reset-password</Code></p>
+            </Disclosure>
+          </div>
+        </Card>
       </div>
-
-      <section aria-labelledby="endpoint-heading" className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 id="endpoint-heading" className="text-base font-semibold">Use the API from your own products</h2>
-          <CopyButton text="http://127.0.0.1:8000/v1/tts" label="Copy endpoint URL" />
-        </div>
-        <p className="mt-2 text-sm text-zinc-600">
-          Base URL (local): <code className="rounded bg-zinc-100 px-1">http://127.0.0.1:8000</code>.
-          The browser never calls this directly — the web UI proxies through its own{" "}
-          <code className="rounded bg-zinc-100 px-1">/api/*</code> routes. This curl example
-          is for your own server (Xplogent, xplosole). It contains no secret — replace{" "}
-          <code className="rounded bg-zinc-100 px-1">$XPLOCLONE_API_KEY</code> with the real
-          key from <code className="rounded bg-zinc-100 px-1">.env</code>.
-        </p>
-        <div className="mt-4 flex items-start justify-between gap-2">
-          <pre className="flex-1 overflow-x-auto rounded-xl bg-zinc-900 p-4 text-xs leading-relaxed text-zinc-100">
-            {curlExample}
-          </pre>
-        </div>
-        <div className="mt-3">
-          <CopyButton text={curlExample} label="Copy curl example" />
-        </div>
-      </section>
-
-      <section aria-labelledby="rotate-heading" className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
-        <h2 id="rotate-heading" className="text-base font-semibold">How to rotate a key</h2>
-        <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-zinc-600">
-          <li>Generate a new key: <code className="rounded bg-zinc-100 px-1">python3 -c &quot;import secrets; print(secrets.token_hex(32))&quot;</code></li>
-          <li>Generate its hash: <code className="rounded bg-zinc-100 px-1">python3 -c &quot;import hashlib; print(hashlib.sha256(b&apos;YOUR_KEY&apos;).hexdigest())&quot;</code></li>
-          <li>Update <code className="rounded bg-zinc-100 px-1">XPLOCLONE_API_KEY</code> and <code className="rounded bg-zinc-100 px-1">XPLOCLONE_API_KEY_HASH</code> in <code className="rounded bg-zinc-100 px-1">.env</code>.</li>
-          <li>Restart the API and web services: <code className="rounded bg-zinc-100 px-1">docker compose up --build -d</code></li>
-        </ol>
-        <p className="mt-3 text-sm text-zinc-600">
-          Limits: 60 requests/minute per API key, 1 concurrent synthesis (PLAN-v2 §6.4).
-          A leaked key must be rotated immediately — revocation is by replacement.
-        </p>
-      </section>
-    </main>
+    </Page>
   );
 }

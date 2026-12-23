@@ -36,6 +36,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .encode import SPEED_MAX, SPEED_MIN
+
 # Turbo: verified from the chatterbox source (see module docstring).
 # These are facts about the engine, not configuration.
 TURBO_EXAGGERATION_EFFECTIVE = False
@@ -59,6 +61,9 @@ class ProsodySettings:
     top_p: float = 0.95
     top_k: int = 1000
     repetition_penalty: float = 1.2
+    # Speaking speed, applied to the finished audio (api/encode.py): works with
+    # every engine, unlike the sampling knobs above.
+    speed: float = 1.0
 
     def cache_fragment(self) -> str:
         """Stable fragment for the audio-cache key (order matters)."""
@@ -66,6 +71,7 @@ class ProsodySettings:
             f"preset={self.preset}|ex={self.exaggeration:.2f}"
             f"|cfg={self.cfg_weight:.2f}|t={self.temperature:.2f}"
             f"|p={self.top_p:.2f}|k={self.top_k}|rp={self.repetition_penalty:.2f}"
+            f"|speed={self.speed:.2f}"
         )
 
 
@@ -122,6 +128,7 @@ _RANGES: dict[str, tuple[float, float]] = {
     "temperature": (0.1, 1.5),
     "top_p": (0.05, 1.0),
     "repetition_penalty": (1.0, 2.0),
+    "speed": (SPEED_MIN, SPEED_MAX),
 }
 
 
@@ -133,6 +140,7 @@ def resolve_prosody(
     temperature: float | None = None,
     top_p: float | None = None,
     repetition_penalty: float | None = None,
+    speed: float | None = None,
 ) -> ProsodySettings:
     """Resolve preset + explicit overrides into one ProsodySettings.
 
@@ -156,6 +164,7 @@ def resolve_prosody(
         ("temperature", temperature),
         ("top_p", top_p),
         ("repetition_penalty", repetition_penalty),
+        ("speed", speed),
     ):
         if value is None:
             continue
@@ -172,4 +181,5 @@ def resolve_prosody(
         top_p=overrides.get("top_p", base.top_p),
         top_k=base.top_k,
         repetition_penalty=overrides.get("repetition_penalty", base.repetition_penalty),
+        speed=overrides.get("speed", base.speed),
     )

@@ -16,6 +16,8 @@ export function allowSession(key: string, perMin = 60, windowS = 60): { allowed:
   }
   list.push(now);
   hits.set(key, list);
+  // Old sessions' entries used to stay for the life of the process.
+  if (hits.size > 2000) for (const [k, l] of hits) if ((l[l.length - 1] ?? 0) <= now - windowS) hits.delete(k);
   return { allowed: true, retryAfter: 0 };
 }
 
@@ -36,20 +38,4 @@ export function requireWebSession(
 /** Who the API should act for: the logged-in person (api/access.py). */
 export function identityHeaders(user: SessionUser): Record<string, string> {
   return { "X-XploClone-User": user.username, "X-XploClone-Role": user.role };
-}
-
-// Failed-login limit (audit P1-4). One global bucket for all logins:
-// after 10 wrong passwords in a minute every login attempt gets 429 until
-// the minute passes. Slows password guessing; resets on restart.
-const loginFailures: number[] = [];
-export const MAX_LOGIN_FAILURES_PER_MIN = 10;
-
-export function loginBlockedFor(now = Date.now() / 1000): number {
-  while (loginFailures.length && loginFailures[0] <= now - 60) loginFailures.shift();
-  if (loginFailures.length < MAX_LOGIN_FAILURES_PER_MIN) return 0;
-  return Math.max(1, Math.ceil(60 - (now - loginFailures[0])));
-}
-
-export function recordLoginFailure(now = Date.now() / 1000): void {
-  loginFailures.push(now);
 }

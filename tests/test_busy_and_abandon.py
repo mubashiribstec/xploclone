@@ -10,6 +10,7 @@ import threading
 import time
 import types
 
+from api import state
 from api.audio import sine_pcm16
 from api.engine import REGISTRY, EngineRegistry
 from api.rate_limit import SynthesisQueue
@@ -34,7 +35,7 @@ def test_busy_message_names_the_running_job() -> None:
 
 
 def test_identical_request_waiting_for_the_slot_reuses_the_result(client, monkeypatch) -> None:
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     calls = {"n": 0}
@@ -68,7 +69,7 @@ def test_client_gone_stops_between_chunks_and_frees_the_slot(client, monkeypatch
     from api.chunking import chunk_text
     from api.metrics import METRICS
 
-    main.AUDIO_CACHE.clear()
+    state.AUDIO_CACHE.clear()
     done: list[str] = []
 
     def slow_one(voice_id, chunk, prosody=None):  # type: ignore[no-untyped-def]
@@ -110,18 +111,17 @@ def test_client_gone_stops_between_chunks_and_frees_the_slot(client, monkeypatch
     asyncio.run(scenario())
     assert len(done) < n_chunks  # stopped early instead of finishing for nobody
     assert METRICS.errors_total["mubashir-en-us:client_disconnected"] == gone_before + 1
-    assert main.synthesis_queue.snapshot()["busy"] is False
+    assert state.synthesis_queue.snapshot()["busy"] is False
     assert (
-        main.AUDIO_CACHE.get(main.AudioCache.key("mubashir-en-us", LONG, "wav", "")) is None
+        state.AUDIO_CACHE.get(state.AudioCache.key("mubashir-en-us", LONG, "wav", "")) is None
     )  # partial audio never cached
 
 
 def test_a_long_urdu_job_does_not_block_english(client, monkeypatch) -> None:
     """Audit P1-7: Urdu and English have separate synthesis slots."""
-    import api.main as main
     from api.engine import SynthesisResult
 
-    main.AUDIO_CACHE.clear()
+    state.AUDIO_CACHE.clear()
     finished: dict[str, float] = {}
 
     def synth(voice_id, chunks, prosody=None):  # type: ignore[no-untyped-def]

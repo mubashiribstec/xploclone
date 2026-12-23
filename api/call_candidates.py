@@ -44,7 +44,7 @@ GAP_S = 0.25
 OUT_SR = 48000
 
 # (window embedder, enrolment embedder); built from the English engine's
-# voice encoder by the caller (api/main.py), faked in tests.
+# voice encoder by the caller (api/routes/calls.py), faked in tests.
 Embedders = tuple[ce.Embedder, Callable[[np.ndarray], np.ndarray]]
 
 
