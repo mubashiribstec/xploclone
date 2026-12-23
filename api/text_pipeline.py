@@ -16,4 +16,8 @@ from .urdu_text import normalize_urdu
 def prepare_text(text: str, language: str) -> str:
     if language.lower().startswith("ur"):
         return normalize_urdu(apply_tag_policy(text, allow_tags=False))
-    return humanize_text(normalize_text(apply_tag_policy(text, allow_tags=True)))
+    american = language.upper() != "EN-GB"
+    # Line by line: normalize_text collapses whitespace, which used to swallow
+    # the line breaks humanize_text turns into pauses (audit 2026-12-23).
+    lines = (normalize_text(line, american) for line in text.splitlines())
+    return humanize_text("\n".join(apply_tag_policy(line, allow_tags=True) for line in lines))

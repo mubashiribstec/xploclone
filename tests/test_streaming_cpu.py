@@ -14,6 +14,7 @@ import time
 
 import pytest
 
+from api import state
 from tests.conftest import AUTH
 
 
@@ -38,7 +39,7 @@ def test_pcm16_streams_first_chunk_early(client, monkeypatch) -> None:
 
     monkeypatch.setattr(REGISTRY, "synthesize_one", slow_one)
     monkeypatch.setattr(REGISTRY, "ensure_loaded", lambda voice_id: None)
-    main.AUDIO_CACHE.clear()
+    state.AUDIO_CACHE.clear()
 
     async def run() -> list[float]:
         body = json.dumps(
@@ -106,7 +107,7 @@ def test_streaming_disabled_falls_back_to_whole_file(client, monkeypatch) -> Non
     """XPLOCLONE_STREAM_PER_SENTENCE=0 disables per-sentence streaming."""
     import dataclasses
 
-    from api import main as main_module
+    from api.routes import tts as main_module
 
     # SETTINGS is a frozen dataclass — replace the object, do not mutate.
     monkeypatch.setattr(
@@ -203,8 +204,8 @@ def test_truncated_pcm16_stream_is_not_cached(client, monkeypatch) -> None:
     from api.audio import sine_pcm16
     from api.chunking import chunk_text
     from api.engine import REGISTRY
-    from api.main import AUDIO_CACHE
     from api.metrics import METRICS
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     calls = {"n": 0}
@@ -222,7 +223,7 @@ def test_truncated_pcm16_stream_is_not_cached(client, monkeypatch) -> None:
         "format": "pcm16",
     }
     assert len(chunk_text(body["text"])) >= 2  # the failure must hit chunk 2 of N
-    from api.main import StreamAborted
+    from api.routes.tts import StreamAborted
 
     # Audit P1-8: the stream is aborted, not ended cleanly (headers were
     # already sent, so the status cannot change). TestClient re-raises it.
@@ -234,7 +235,7 @@ def test_truncated_pcm16_stream_is_not_cached(client, monkeypatch) -> None:
 
 
 def test_complete_pcm16_stream_is_cached(client) -> None:
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     body = {"voice_id": "mubashir-en-us", "text": "Cache me please.", "format": "pcm16"}
@@ -260,7 +261,7 @@ def test_mid_stream_failure_is_visible_to_a_real_http_client(client, monkeypatch
     from api.chunking import chunk_text
     from api.engine import REGISTRY
 
-    main.AUDIO_CACHE.clear()
+    state.AUDIO_CACHE.clear()
     calls = {"n": 0}
 
     def flaky_one(voice_id, chunk, prosody=None):  # type: ignore[no-untyped-def]
@@ -313,7 +314,7 @@ def test_streaming_stops_when_the_client_hangs_up(client, monkeypatch) -> None:
     from api.engine import REGISTRY
     from api.metrics import METRICS
 
-    main.AUDIO_CACHE.clear()
+    state.AUDIO_CACHE.clear()
     calls = {"n": 0}
 
     def slow_one(voice_id, chunk, prosody=None):  # type: ignore[no-untyped-def]
@@ -350,10 +351,10 @@ def test_streaming_stops_when_the_client_hangs_up(client, monkeypatch) -> None:
         assert b"200 OK" in conn.recv(4096)  # first sentence arrived
         conn.close()  # hang up mid-stream
         for _ in range(60):
-            if not main.synthesis_queue.snapshot()["busy"]:
+            if not state.synthesis_queue.snapshot()["busy"]:
                 break
             time.sleep(0.1)
-        assert main.synthesis_queue.snapshot()["busy"] is False
+        assert state.synthesis_queue.snapshot()["busy"] is False
         assert calls["n"] < 20  # stopped early, not synthesised for nobody
         assert METRICS.errors_total["mubashir-en-us:client_disconnected"] == gone_before + 1
     finally:

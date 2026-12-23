@@ -116,7 +116,7 @@ def qwen(client, tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
 
     monkeypatch.setattr(REGISTRY, "_generate_english", fake_english)
     monkeypatch.setattr("api.engine.mark_pcm16", lambda pcm, sr: pcm)
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     yield types.SimpleNamespace(fake=fake, client=client, chatterbox=chatterbox_used)
@@ -230,7 +230,7 @@ def test_qwen_failure_is_an_error_not_a_fallback(qwen) -> None:
 
 def test_qwen_cancel_reaches_the_service(qwen) -> None:
     from api.jobs import JOBS
-    from api.main import _propagate_cancel
+    from api.routes.jobs import _propagate_cancel
 
     job = JOBS.create(None, "admin", "mubashir-en-us", QWEN, [5], watched=False)
     _propagate_cancel(job)

@@ -14,6 +14,7 @@ import pytest
 import soundfile as sf
 
 from api.engine import REGISTRY
+from api.routes import voices as voices_route
 from tests.conftest import AUTH
 
 pytestmark = pytest.mark.skipif(
@@ -49,7 +50,7 @@ def ref_dir(tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
 
 
 def test_upload_converts_and_installs(client, ref_dir, tmp_path) -> None:
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.put("stale-entry", b"\x00\x00")
     r = client.put("/v1/voices/mubashir-en-us/reference", content=_tone(tmp_path, 8), headers=OWN)
@@ -131,9 +132,7 @@ def test_too_short_upload_keeps_the_existing_clip(client, ref_dir, tmp_path) -> 
 
 
 def test_upload_too_large(client, ref_dir, monkeypatch) -> None:
-    import api.main as main
-
-    monkeypatch.setattr(main, "MAX_UPLOAD_BYTES", 1000)
+    monkeypatch.setattr(voices_route, "MAX_UPLOAD_BYTES", 1000)
     r = client.put("/v1/voices/mubashir-en-us/reference", content=b"\x00" * 5000, headers=OWN)
     assert r.status_code == 413
     assert r.json()["detail"]["code"] == "too_large"

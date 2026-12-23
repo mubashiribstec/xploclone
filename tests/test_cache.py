@@ -9,7 +9,7 @@ from tests.conftest import AUTH
 
 def test_cache_second_identical_request_is_a_hit(client, monkeypatch) -> None:
     """First request misses, second identical request hits the cache."""
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     calls = {"n": 0}
@@ -36,7 +36,7 @@ def test_cache_second_identical_request_is_a_hit(client, monkeypatch) -> None:
 
 def test_cache_miss_on_different_text(client) -> None:
     """A different text is a different cache key."""
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     r1 = client.post(
@@ -53,7 +53,7 @@ def test_cache_miss_on_different_text(client) -> None:
 
 def test_cache_metrics_exposed(client) -> None:
     """GET /metrics reports cache hits/misses."""
-    from api.main import AUDIO_CACHE
+    from api.state import AUDIO_CACHE
 
     AUDIO_CACHE.clear()
     body = {"voice_id": "mubashir-en-gb", "text": "Metrics cache test."}

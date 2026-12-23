@@ -19,6 +19,7 @@ os.environ["XPLOCLONE_ALLOWED_HOSTS"] = "testserver,localhost,127.0.0.1"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from api import state  # noqa: E402
 from api.audio import sine_pcm16  # noqa: E402
 from api.engine import REGISTRY, SynthesisResult  # noqa: E402
 from api.main import app  # noqa: E402
@@ -63,8 +64,7 @@ def _fresh_rate_limits():  # type: ignore[no-untyped-def]
     """Each test starts with empty rate-limit buckets. The limiters are
     process-wide (60 req/min per key); with enough tests in one minute, later
     tests got 429 from earlier tests' requests (2026-12-02)."""
-    import api.main as main
 
-    main.rate_limiter._hits.clear()
-    main.ip_limiter._hits.clear()
+    state.rate_limiter._hits.clear()
+    state.ip_limiter._hits.clear()
     yield

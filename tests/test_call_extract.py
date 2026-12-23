@@ -18,6 +18,7 @@ import pytest
 from api import call_candidates as cc
 from api import call_extract as ce
 from api.reference_upload import UploadRejected
+from api.routes import calls as calls_route
 
 SR = ce.SR
 OWNER_HZ, OTHER_HZ = 180.0, 520.0
@@ -182,13 +183,12 @@ CALL_HEADERS = {"X-Own-Voice-Confirmed": "true", "X-Other-Party-Consent": "true"
 
 @pytest.fixture()
 def api(client, tmp_path, monkeypatch):  # type: ignore[no-untyped-def]
-    import api.main as main
     from api.engine import REGISTRY
 
     ref = tmp_path / "reference"
     ref.mkdir()
     monkeypatch.setattr(REGISTRY, "ref_dir", ref)
-    monkeypatch.setattr(main, "_call_embedders", lambda: (_embed, _enrol))
+    monkeypatch.setattr(calls_route, "_call_embedders", lambda: (_embed, _enrol))
     return client, ref
 
 
